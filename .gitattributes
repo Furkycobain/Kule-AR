@@ -1,0 +1,11 @@
+* text=auto
+
+# Windows toplu iş dosyası CRLF ile checkout edilsin
+*.bat text eol=crlf
+
+# İkili dosyalar
+*.ico binary
+*.wasm binary
+*.task binary
+*.png binary
+*.woff2 binary

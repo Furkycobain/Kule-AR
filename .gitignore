@@ -1,0 +1,12 @@
+# Bağımlılıklar ve derleme çıktıları (baslat.bat / npm run build üretir)
+node_modules/
+dist/
+
+# Testlerin ürettiği ekran görüntüleri ve günlükler
+tests/out/
+*.log
+
+# İşletim sistemi / düzenleyici artıkları
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kule — AR masa üstü jenga</title>
+  <meta name="description" content="Kule: kameranı ve elini kullanarak oynanan artırılmış gerçeklik masa üstü jenga oyunu. İki oyuncu, tek kule.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#12100d">
+  <link rel="icon" href="kule.ico" sizes="any">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="app.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body class="phase-welcome scene-studio mode-el cam-off">
+
+  <!-- Arka plan katmanları: kamera (AR), WebGL sahnesi, el iskeleti -->
+  <video id="camera" autoplay muted playsinline aria-hidden="true"></video>
+  <div class="camera-veil" aria-hidden="true"></div>
+  <canvas id="gl" aria-label="Kule: üç boyutlu jenga kulesi"></canvas>
+  <canvas id="hand-canvas" aria-hidden="true"></canvas>
+
+  <!-- HUD -->
+  <div id="ui">
+    <header class="topbar">
+      <div class="brand" aria-label="Kule, AR masa üstü jenga">
+        <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true">
+          <rect x="4" y="19.2" width="9.4" height="5.6" rx="1.3" fill="#d3a16b"/>
+          <rect x="14.6" y="19.2" width="9.4" height="5.6" rx="1.3" fill="#e4b985"/>
+          <rect x="4" y="12.6" width="20" height="5.6" rx="1.3" fill="#efd0a3"/>
+          <rect x="4" y="6" width="9.4" height="5.6" rx="1.3" fill="#e4b985"/>
+          <rect x="14.6" y="6" width="9.4" height="5.6" rx="1.3" fill="#d3a16b"/>
+        </svg>
+        <span class="brand-text">
+          <span class="brand-name">Kule</span>
+          <span class="brand-sub">AR masa üstü jenga</span>
+        </span>
+      </div>
+
+      <div class="top-actions">
+        <div class="status-chip" id="status-chip" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="status-text">Kamera kapalı</span>
+        </div>
+        <button class="icon-btn" id="btn-sound" type="button" aria-label="Sesi kapat" aria-pressed="true" title="Ses (S)">
+          <svg class="ico ico-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.6h3.1L11.4 6v12l-4.3-3.6H4z"/><path d="M15.2 9.4c1.2 1.4 1.2 3.8 0 5.2"/><path d="M18 7.2c2.4 2.6 2.4 7 0 9.6"/></svg>
+          <svg class="ico ico-sound-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.6h3.1L11.4 6v12l-4.3-3.6H4z"/><path d="M15.5 9.8l4.8 4.4M20.3 9.8l-4.8 4.4"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-full" type="button" aria-label="Tam ekran" title="Tam ekran (F)">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9.5v-5h5M19.5 9.5v-5h-5M19.5 14.5v5h-5M9.5 19.5h-5v-5"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-help" type="button" aria-label="Nasıl oynanır" title="Nasıl oynanır (?)">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M9.5 9.6a2.6 2.6 0 1 1 3.9 2.2c-.9.5-1.4 1-1.4 2"/><circle cx="12" cy="16.9" r="1" fill="currentColor" stroke="none"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <aside class="players panel" id="players" aria-label="Sıra ve skor">
+      <div class="players-head">
+        <h2 class="panel-title">Sıra</h2>
+        <span class="turn-count" id="turn-count">1. tur</span>
+      </div>
+      <ol class="player-list">
+        <li class="player-row is-active" id="player-0" data-player="0">
+          <span class="player-pip" aria-hidden="true"></span>
+          <span class="player-meta">
+            <span class="player-name">Oyuncu 1</span>
+            <span class="player-state" id="player-state-0">şimdi oynuyor</span>
+          </span>
+          <span class="player-moves"><span class="moves-num" id="moves-0">0</span><span class="moves-label">hamle</span></span>
+        </li>
+        <li class="player-row" id="player-1" data-player="1">
+          <span class="player-pip" aria-hidden="true"></span>
+          <span class="player-meta">
+            <span class="player-name">Oyuncu 2</span>
+            <span class="player-state" id="player-state-1">sırada</span>
+          </span>
+          <span class="player-moves"><span class="moves-num" id="moves-1">0</span><span class="moves-label">hamle</span></span>
+        </li>
+      </ol>
+      <div class="stats">
+        <div class="stat">
+          <span class="stat-label">Kule yüksekliği</span>
+          <span class="stat-value"><span id="stat-layers">18</span><span class="stat-unit">kat</span></span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Kuledeki blok</span>
+          <span class="stat-value"><span id="stat-blocks">54</span><span class="stat-unit">/ 54</span></span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="bottom-stack">
+      <div class="hint panel" id="hint" role="status" aria-live="polite">
+        <span class="hint-icon" id="hint-icon" aria-hidden="true"></span>
+        <span class="hint-text" id="hint-text">Bir bloğu tut, kendine doğru çek.</span>
+        <span class="hint-badge" id="hint-badge" hidden></span>
+        <span class="pull-meter" id="pull-meter" hidden aria-hidden="true">
+          <span class="pull-fill" id="pull-fill"></span>
+          <span class="pull-mark"></span>
+        </span>
+      </div>
+
+      <div class="dock panel" role="toolbar" aria-label="Oyun denetimleri">
+        <div class="segmented" role="radiogroup" aria-label="Kontrol modu">
+          <button class="seg-btn is-active" id="mode-el" type="button" role="radio" aria-checked="true" title="El modu (M)">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.3 12.2V5.9a1.6 1.6 0 0 1 3.2 0v5"/><path d="M11.5 10.6V5.1a1.6 1.6 0 0 1 3.2 0v5.9"/><path d="M14.7 10.9V6.9a1.6 1.6 0 0 1 3.2 0v6.9c0 4.3-2.4 7.1-6.1 7.1-2.8 0-4.3-1.4-5.6-3.9l-2-3.7a1.5 1.5 0 0 1 2.6-1.5l1.5 2.3"/></svg>
+            <span>El</span>
+          </button>
+          <button class="seg-btn" id="mode-fare" type="button" role="radio" aria-checked="false" title="Fare modu (M)">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3.6" width="10" height="16.8" rx="5"/><path d="M12 7.4v3.4"/></svg>
+            <span>Fare</span>
+          </button>
+        </div>
+        <span class="dock-sep" aria-hidden="true"></span>
+        <button class="dock-btn" id="btn-camera" type="button" title="Kamera (C)">
+          <svg class="ico ico-cam-on" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="12.5" height="10" rx="2.6"/><path d="M15.5 10.7l5-2.9v8.4l-5-2.9z"/></svg>
+          <svg class="ico ico-cam-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h7.5a2.6 2.6 0 0 1 2.6 2.6v.9l4.4-2.6v8.2l-4.4-2.6v.9a2.6 2.6 0 0 1-2.6 2.6H5.6A2.6 2.6 0 0 1 3 14.4V9.6A2.6 2.6 0 0 1 5.6 7z"/><path d="M4 4l16 16"/></svg>
+          <span id="camera-label">Kamera kapalı</span>
+        </button>
+        <span class="dock-sep" aria-hidden="true"></span>
+        <button class="dock-btn" id="btn-reset" type="button" title="Kuleyi yeniden kur (R)">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.2a7.2 7.2 0 1 0 2.1-5.1"/><path d="M5 4.8v4h4"/></svg>
+          <span>Kuleyi kur</span>
+          <kbd>R</kbd>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Karşılama -->
+  <section class="overlay overlay-welcome" id="welcome" aria-labelledby="welcome-title">
+    <div class="welcome-card">
+      <div class="welcome-head">
+        <span class="welcome-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28"><rect x="4" y="19.2" width="9.4" height="5.6" rx="1.3" fill="#d3a16b"/><rect x="14.6" y="19.2" width="9.4" height="5.6" rx="1.3" fill="#e4b985"/><rect x="4" y="12.6" width="20" height="5.6" rx="1.3" fill="#efd0a3"/><rect x="4" y="6" width="9.4" height="5.6" rx="1.3" fill="#e4b985"/><rect x="14.6" y="6" width="9.4" height="5.6" rx="1.3" fill="#d3a16b"/></svg>
+        </span>
+        <span class="welcome-kicker">İki oyuncu, tek kule</span>
+      </div>
+      <h1 class="welcome-title" id="welcome-title">Kule</h1>
+      <p class="welcome-sub">AR masa üstü jenga</p>
+      <p class="welcome-lead">Sırayla bir blok çek, kulenin üstüne yerleştir. Kuleyi deviren o turu kaybeder.</p>
+
+      <div class="welcome-actions">
+        <button class="btn btn-primary" id="btn-start-camera" type="button">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="12.5" height="10" rx="2.6"/><path d="M15.5 10.7l5-2.9v8.4l-5-2.9z"/></svg>
+          <span id="btn-start-camera-label">Kamerayı aç</span>
+        </button>
+        <button class="btn btn-ghost" id="btn-start-demo" type="button">Kamera olmadan oyna</button>
+      </div>
+      <p class="welcome-error" id="welcome-error" role="alert" hidden></p>
+      <p class="welcome-note">Kamera görüntüsü cihazından çıkmaz; el hareketin tarayıcının içinde, bu bilgisayarda çözülür.</p>
+
+      <dl class="welcome-modes">
+        <div>
+          <dt>El</dt>
+          <dd>Kamerayla kendi elin: başparmağınla işaret parmağını kıstır, çek, bırak. Kamera kapalıyken fareyle örnek bir eli sürüklersin.</dd>
+        </div>
+        <div>
+          <dt>Fare</dt>
+          <dd>Bloğu basılı tutup sürükleyerek çıkarır, üstteki hayalet yuvaya bırakırsın.</dd>
+        </div>
+      </dl>
+    </div>
+  </section>
+
+  <!-- Oyun sonu -->
+  <section class="overlay overlay-modal" id="gameover" aria-labelledby="gameover-title" hidden>
+    <div class="card gameover-card" role="dialog" aria-modal="true">
+      <p class="gameover-kicker" id="gameover-kicker">Oyuncu 2 kuleyi devirdi</p>
+      <h2 class="gameover-title" id="gameover-title">Kule devrildi</h2>
+      <div class="gameover-winner" id="gameover-winner">
+        <span class="player-pip" aria-hidden="true"></span>
+        <div class="gameover-winner-text">
+          <span class="winner-label">Kazanan</span>
+          <span class="winner-name" id="gameover-winner-name">Oyuncu 1</span>
+        </div>
+        <span class="player-moves"><span class="moves-num" id="gameover-moves">0</span><span class="moves-label">hamle</span></span>
+      </div>
+      <p class="gameover-line" id="gameover-line">Kule 19 kat yükselmişti.</p>
+      <div class="gameover-actions">
+        <button class="btn btn-primary" id="btn-again" type="button">Yeni kule kur</button>
+        <button class="btn btn-ghost" id="btn-inspect" type="button">Tahtaya bak</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Yardım -->
+  <dialog class="help" id="help-dialog" aria-labelledby="help-title">
+    <div class="help-inner">
+    <div class="help-head">
+      <h2 id="help-title">Nasıl oynanır</h2>
+      <button class="icon-btn" id="btn-help-close" type="button" aria-label="Kapat" title="Kapat (Esc)">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <ol class="help-steps">
+      <li>
+        <span class="step-num">1</span>
+        <div><h3>Tut</h3><p>Başparmağınla işaret parmağını birleştirip bir bloğu kıstır. Fare modunda bloktan basılı tut.</p></div>
+      </li>
+      <li>
+        <span class="step-num">2</span>
+        <div><h3>Çek</h3><p>Bloğu kendi uzun ekseninde yavaşça dışarı kaydır. Yeterince çıkınca elinle taşımaya geçer.</p></div>
+      </li>
+      <li>
+        <span class="step-num">3</span>
+        <div><h3>Yerleştir</h3><p>Bloğu kulenin üstündeki kehribar hayalet yuvaya götür ve bırak. Sıra diğer oyuncuya geçer.</p></div>
+      </li>
+    </ol>
+    <div class="help-keys">
+      <h3>Kısayollar</h3>
+      <dl>
+        <div><dt><kbd>R</kbd></dt><dd>Kuleyi yeniden kur</dd></div>
+        <div><dt><kbd>M</kbd></dt><dd>El / Fare modu</dd></div>
+        <div><dt><kbd>C</kbd></dt><dd>Kamerayı aç / kapat</dd></div>
+        <div><dt><kbd>S</kbd></dt><dd>Ses</dd></div>
+        <div><dt><kbd>F</kbd></dt><dd>Tam ekran</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Kıstırmayı bırak, pencereyi kapat</dd></div>
+      </dl>
+    </div>
+    <p class="help-note">Kule tamamen fizikle çalışır: ağır katları çekmek üstteki blokları kaydırır. Blok kule dışına düşerse fareyle ya da elinle alıp yukarı taşıyabilirsin.</p>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="alert" hidden></div>
+
+  <noscript><div class="noscript">Kule için JavaScript gerekli.</div></noscript>
+</body>
+</html>

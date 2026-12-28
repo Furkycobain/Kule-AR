@@ -1,0 +1,30 @@
+{
+  "name": "kule-ar",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Kule — webcam el takibiyle oynanan artırılmış gerçeklik masa üstü jenga oyunu",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:dev": "node build.mjs --dev",
+    "start": "node build.mjs && node server.mjs",
+    "serve": "node server.mjs",
+    "test": "node tests/physics.test.mjs",
+    "test:e2e": "node tests/e2e.mjs",
+    "test:camera": "node tests/e2e-camera.mjs",
+    "test:viewports": "node tests/viewports.mjs",
+    "icon": "node scripts/make-icon.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/fraunces": "^6.0.1",
+    "@fontsource-variable/instrument-sans": "^6.0.0",
+    "@fontsource-variable/jetbrains-mono": "^6.0.1",
+    "@mediapipe/tasks-vision": "^1.5.0",
+    "cannon-es": "^0.20.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1"
+  }
+}
