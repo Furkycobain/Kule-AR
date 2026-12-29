@@ -420,6 +420,72 @@ await page.keyboard.press('m');
 await sleep(250);
 
 // ---------------------------------------------------------------------------
+// Test 6b: Yere bırakma → sıra otomatik geçer (ayrı, taze sayfa; Fare modu)
+// ---------------------------------------------------------------------------
+section('6b. Çekilen bloğu yere bırakma: hamle sayılır, sıra otomatik Oyuncu 2’ye geçer');
+{
+  const c3 = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const p3 = await c3.newPage();
+  const l3 = [];
+  watch(p3, l3);
+  await p3.goto(URL, { waitUntil: 'load' });
+  await p3.waitForFunction(() => window.__jenga && window.__jenga.state, null, { timeout: 15000 });
+  await sleep(500);
+  await p3.click('#btn-start-demo');
+  await sleep(500);
+  await p3.keyboard.press('m'); // Fare modu
+  await sleep(300);
+  const idxD = 38; // kat 12 kenar blok — kule, blok çekilince ayakta kalır
+  const pt = await hoverPoint(p3, idxD);
+  check('[yere-bırakma] #38 seçilebilir', !!pt, pt ? `(${pt.x.toFixed(0)}, ${pt.y.toFixed(0)})` : 'görünür nokta yok');
+  let sd = await st(p3);
+  check('[yere-bırakma] Fare modu etkin, kule 18 kat / 54 blok', sd.mode === 'fare' && sd.layers === 18 && sd.blocksInTower === 54 && sd.player === 0);
+  if (pt) {
+    await p3.mouse.move(pt.x, pt.y, { steps: 6 });
+    await sleep(160);
+    await p3.mouse.down();
+    await sleep(170);
+    sd = await st(p3);
+    check('[yere-bırakma] blok çekme modunda tutuldu', sd.state === 'pull' && sd.grabKind === 'pull' && sd.heldIdx === idxD, `state=${sd.state} held=${sd.heldIdx}`);
+    const vec = await pullVector(p3, idxD);
+    for (let k = 1; k <= 22; k++) {
+      await p3.mouse.move(pt.x + (vec.vx * 1.16 * k) / 22, pt.y + (vec.vy * 1.16 * k) / 22);
+      await sleep(26);
+      sd = await st(p3);
+      if (sd.state === 'carry' && k >= 12) break;
+    }
+    check('[yere-bırakma] blok çekildi, taşımaya geçti', sd.state === 'carry' && sd.grabKind === 'carry', `state=${sd.state}`);
+    if (sd.state === 'carry') {
+      // İşaretçiyi kulenin uzağına (sol alta) götür: hayalet yuva geçersiz olur.
+      await p3.mouse.move(180, 760, { steps: 14 });
+      await sleep(300);
+      sd = await st(p3);
+      check('[yere-bırakma] kulenin uzağında hayalet yuva geçersiz', sd.state === 'carry' && (!sd.ghost || !sd.ghost.valid), `ghost=${sd.ghost ? sd.ghost.valid : 'yok'}`);
+      const hintCarry = await p3.textContent('#hint-text');
+      check('[yere-bırakma] ipucu yere bırakınca sıranın geçeceğini söylüyor', /yere bırak/i.test(hintCarry) && /sıra geçer/i.test(hintCarry), `"${hintCarry}"`);
+      await p3.mouse.up();
+      await sleep(300);
+      sd = await st(p3);
+      check('[yere-bırakma] hamle Oyuncu 1’e yazıldı, sıra Oyuncu 2’ye geçti', sd.state === 'idle' && sd.moves[0] === 1 && sd.moves[1] === 0 && sd.player === 1 && sd.blocksInTower === 53, `state=${sd.state} moves=${JSON.stringify(sd.moves)} player=${sd.player} blok=${sd.blocksInTower}`);
+      const flash = await p3.textContent('#hint-text');
+      check('[yere-bırakma] geri bildirim: "Oyuncu 1 bloğu yere bıraktı. Sıra Oyuncu 2’de."', /Oyuncu 1 bloğu yere bıraktı/.test(flash) && /Sıra Oyuncu 2’de/.test(flash), `"${flash}"`);
+      check('[yere-bırakma] DOM: Oyuncu 1 sayacı 1, Oyuncu 2 aktif', (await p3.textContent('#moves-0')) === '1' && (await p3.evaluate(() => document.getElementById('player-1').classList.contains('is-active') && !document.getElementById('player-0').classList.contains('is-active') && document.getElementById('player-state-1').textContent === 'şimdi oynuyor')));
+      await p3.screenshot({ path: path.join(out, '13-drop-pass.png') });
+      // Blok masaya düşerken sıra değişmeden kalır.
+      await sleep(1000);
+      sd = await st(p3);
+      const lp = await p3.evaluate(() => { const b = window.__jenga.game.blocks[38].body.position; return { x: b.x, y: b.y, z: b.z, inTower: window.__jenga.game.blocks[38].inTower }; });
+      check('[yere-bırakma] blok masada kaldı, sıra hâlâ Oyuncu 2’de', sd.state === 'idle' && sd.player === 1 && sd.moves[0] === 1 && sd.moves[1] === 0 && !lp.inTower && lp.y < 0.2, `player=${sd.player} blok y=${lp.y.toFixed(2)} kuleİçi=${lp.inTower}`);
+    } else {
+      await p3.mouse.up();
+    }
+  }
+  const clean3 = l3.filter((l) => !/GPU ile el modeli|kule\]/.test(l));
+  check('[yere-bırakma] konsol temiz', clean3.length === 0, clean3.slice(0, 4).join(' | '));
+  await c3.close();
+}
+
+// ---------------------------------------------------------------------------
 // Test 7: Çöküş, oyun sonu, yeni kule
 // ---------------------------------------------------------------------------
 section('7. Kule devrilmesi, kazanan ve yeni oyun');

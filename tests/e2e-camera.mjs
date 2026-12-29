@@ -115,7 +115,7 @@ section('3. Kamera modunda enjekte edilen el: kıstır → çek → taşı → b
 // yumuşatma, işaretçi ve çekme/taşıma/bırakma hattı gerçek uygulama kodudur.
 await page.evaluate(() => {
   const j = window.__jenga;
-  window.__fakeHand = { x: 500, y: 300, pinch: false, enabled: true, ratio: null };
+  window.__fakeHand = { x: 500, y: 300, pinch: false, enabled: true, ratio: null, roll: 0 };
   j.tracker.landmarker.detectForVideo = () => {
     const f = window.__fakeHand;
     if (!f.enabled) return { landmarks: [] };
@@ -137,20 +137,22 @@ await page.evaluate(() => {
     const closed = open.map((p) => p.slice());
     closed[1] = [-12, 120]; closed[2] = [-22, 88]; closed[3] = [-22, 50]; closed[4] = [-3, 1];
     const pose = f.pinch ? closed : open;
-    const pts = pose.map(([dx, dy]) => toNorm(f.x + dx, f.y + dy));
+    // roll: tüm iskeleti işaret ucu (8) etrafında döndür — açık avucu sağa/sola yatırma.
+    const roll = f.roll || 0;
+    const cr = Math.cos(roll), sr = Math.sin(roll);
+    const toPts = (arr) => arr.map(([dx, dy]) => toNorm(f.x + dx * cr - dy * sr, f.y + dx * sr + dy * cr));
     if (typeof f.ratio === 'number') {
       // Kıstırma oranını doğrudan ayarla: başparmak ucu (4), işaret ucundan (8) ratio × avuç boyu
       // uzakta dursun (bu iskelette avuç boyu 82 px). Eşik ve histerezis testleri için.
       const tuned = closed.map((p) => p.slice());
       tuned[4] = [-f.ratio * 82, -f.ratio * 10];
-      const tpts = tuned.map(([dx, dy]) => toNorm(f.x + dx, f.y + dy));
-      return { landmarks: [tpts] };
+      return { landmarks: [toPts(tuned)] };
     }
-    return { landmarks: [pts] };
+    return { landmarks: [toPts(pose)] };
   };
 });
-const setHand = async (x, y, pinch, ratio = null) => {
-  await page.evaluate(({ x, y, pinch, ratio }) => { Object.assign(window.__fakeHand, { x, y, pinch, ratio }); }, { x, y, pinch, ratio });
+const setHand = async (x, y, pinch, ratio = null, roll = 0) => {
+  await page.evaluate(({ x, y, pinch, ratio, roll }) => { Object.assign(window.__fakeHand, { x, y, pinch, ratio, roll }); }, { x, y, pinch, ratio, roll });
 };
 async function getState() { return page.evaluate(() => window.__jenga.state()); }
 
@@ -323,6 +325,99 @@ if (topC) {
 } else {
   check('kurulu kıstırma için üst katmanda blok bulundu', false, 'üst katman bloğu seçilemedi');
 }
+
+// ---------------------------------------------------------------------------
+section('3c. Açık avuçla kule döndürme (yatış → dönüş, ±90° = 360°)');
+
+// Kuleyi sıfırla, açık avucu boş bir noktaya getir (düz, yatış 0).
+await page.evaluate(() => { window.__fakeHand.ratio = null; window.__fakeHand.roll = 0; window.__jenga.reset(); });
+await sleep(1300);
+await setHand(300, 520, false, null, 0);
+await sleep(550);
+s = await getState();
+const cam0 = await page.evaluate(() => { const c = window.__jenga.stage.camera.position; return { x: c.x, y: c.y, z: c.z }; });
+check('açık avuç algılandı, yörünge varsayılan açıda (0), kule dönmedi', s.openPalm === true && s.palmTracking === true && s.orbitTarget === 0 && Math.abs(s.orbitYaw) < 1e-6 && s.hoverIdx === -1, `openPalm=${s.openPalm} tracking=${s.palmTracking} hedef=${s.orbitTarget} yaw=${s.orbitYaw.toFixed(4)} hover=${s.hoverIdx}`);
+const hintPalm = await page.textContent('#hint-text');
+check('ipucu açık avuçla döndürmeyi anlatıyor', /yatırarak kuleyi döndür/i.test(hintPalm), `"${hintPalm}"`);
+
+// Ölü bölge: eşiğin altındaki titreme (0.02 rad ≈ 1.1°) kuleyi döndürmez.
+await setHand(300, 520, false, null, 0.02);
+await sleep(400);
+s = await getState();
+check('ölü bölge: küçük titreme kuleyi döndürmüyor', s.orbitTarget === 0 && Math.abs(s.orbitYaw) < 1e-6, `hedef=${s.orbitTarget}`);
+await setHand(300, 520, false, null, 0);
+await sleep(150);
+
+// Sağa yatır (+0.5 rad ≈ 29°): kule, elin yatışının 2 katı kadar (ters yöne dolanan kamera) döner.
+await setHand(300, 520, false, null, 0.5);
+await sleep(650);
+s = await getState();
+const cam1 = await page.evaluate(() => { const c = window.__jenga.stage.camera.position; return { x: c.x, y: c.y, z: c.z }; });
+const camMoved = Math.hypot(cam1.x - cam0.x, cam1.y - cam0.y, cam1.z - cam0.z);
+check('el sağa yatınca kule yatışın 2 katı dönüyor (hedef ≈ -1.0 rad)', Math.abs(s.orbitTarget - (-1.0)) < 0.03, `hedef=${s.orbitTarget.toFixed(3)} rad, beklenen=-1.000`);
+check('kamera yörüngede hedefe yaklaştı', Math.abs(s.orbitYaw - s.orbitTarget) < 0.03 && camMoved > 1.0, `yaw=${s.orbitYaw.toFixed(3)} hedef=${s.orbitTarget.toFixed(3)} kamera kayması=${camMoved.toFixed(2)} birim`);
+const rotHit = await page.evaluate(() => {
+  const j = window.__jenga;
+  for (const i of [51, 52, 53]) {
+    const c = j.blockScreen(i);
+    if (c.x > 40 && c.x < innerWidth - 40 && c.y > 40 && c.y < innerHeight - 40 && j.pickAt(c.x, c.y) === i) return { i, x: c.x, y: c.y };
+  }
+  return null;
+});
+check('dönen kule ekranda kalıyor ve ışınla seçilebiliyor', !!rotHit, rotHit ? `#${rotHit.i} @ (${rotHit.x.toFixed(0)}, ${rotHit.y.toFixed(0)})` : 'yok');
+await page.screenshot({ path: path.join(out, '25-ar-rotated.png') });
+
+// Tam tur: avuç -1.6 rad'dan +1.6 rad'a yatırılır; toplam 3.2 rad yatış × 2 = 6.4 rad > 360°.
+// (Sıfırlama yörüngeyi 0'a alır; avuç -1.6 rad'da ilk kez görülünce dayanak alınır, kule dönmez.)
+await page.evaluate(() => { window.__fakeHand.roll = -1.6; window.__jenga.reset(); });
+await sleep(1300);
+s = await getState();
+check('sıfırlama yörüngeyi 0’a getirdi, avuç yeni açıda dayanak alındı', Math.abs(s.orbitTarget) < 1e-6 && s.openPalm === true && s.palmTracking === true, `hedef=${s.orbitTarget} openPalm=${s.openPalm} tracking=${s.palmTracking}`);
+// El, takip sıçraması sayılmasın diye kare başına < 0.6 rad adımlarla yatırılır (gerçek elde de böyle).
+let sMid = null;
+for (const r of [-1.1, -0.6, -0.1, 0.4, 0.9, 1.4, 1.6]) {
+  await setHand(300, 520, false, null, r);
+  await sleep(140);
+  sMid = await getState();
+  if (r === -0.1) check('soldan düze: yarım tur (hedef ≈ -3.0 rad)', Math.abs(sMid.orbitTarget - (-3.0)) < 0.08, `hedef=${sMid.orbitTarget.toFixed(3)} rad (r=${r})`);
+}
+await sleep(1100);
+s = await getState();
+check('düzden sağa: toplam 360°’den fazla dönüş (|hedef| ≥ 2π)', Math.abs(s.orbitTarget) >= Math.PI * 2 - 0.01 && Math.abs(s.orbitYaw - s.orbitTarget) < 0.05, `hedef=${s.orbitTarget.toFixed(3)} rad (${(s.orbitTarget * 180 / Math.PI).toFixed(0)}°), yaw=${s.orbitYaw.toFixed(3)}`);
+const fullHit = await page.evaluate(() => {
+  const j = window.__jenga;
+  for (const i of [51, 52, 53]) {
+    const c = j.blockScreen(i);
+    if (c.x > 40 && c.x < innerWidth - 40 && c.y > 40 && c.y < innerHeight - 40 && j.pickAt(c.x, c.y) === i) return { i, x: c.x, y: c.y };
+  }
+  return null;
+});
+check('tam tur sonunda kule hâlâ ekranda ve seçilebilir', !!fullHit, fullHit ? `#${fullHit.i} @ (${fullHit.x.toFixed(0)}, ${fullHit.y.toFixed(0)})` : 'yok');
+await page.screenshot({ path: path.join(out, '26-ar-360.png') });
+
+// Tek karede dev sıçrama (takip kopması / el kaybolup başka açıdan dönme) dönüşe eklenmez.
+const beforeGlitch = s.orbitTarget;
+await setHand(300, 520, false, null, -1.2);
+await sleep(350);
+s = await getState();
+check('tek karedeki büyük sıçrama (takip kopması) dönüşe eklenmiyor', s.openPalm === true && Math.abs(s.orbitTarget - beforeGlitch) < 1e-9, `hedef=${s.orbitTarget.toFixed(3)} (önce ${beforeGlitch.toFixed(3)})`);
+
+// Kıstırma (kapalı el) sırasında kule dönmez; el yeniden açılınca eski açıdan sürer, zıplamaz.
+const beforePinch = s.orbitTarget;
+await setHand(300, 520, true, null, -0.4);
+await sleep(500);
+s = await getState();
+check('kıstırırken (kapalı el) kule dönmüyor', s.pointer.pinch === true && s.openPalm === false && Math.abs(s.orbitTarget - beforePinch) < 1e-9, `pinch=${s.pointer.pinch} openPalm=${s.openPalm} hedef=${s.orbitTarget.toFixed(3)} (önce ${beforePinch.toFixed(3)})`);
+await setHand(300, 520, false, null, -0.4);
+await sleep(500);
+s = await getState();
+check('el yeniden açılınca kule zıplamıyor, aynı açıdan devam ediyor', s.openPalm === true && s.palmTracking === true && Math.abs(s.orbitTarget - beforePinch) < 1e-9, `hedef=${s.orbitTarget.toFixed(3)}`);
+
+// Sonraki bölüm için kuleyi ve görünümü sıfırla.
+await page.evaluate(() => { window.__fakeHand.roll = 0; window.__jenga.reset(); });
+await sleep(800);
+s = await getState();
+check('sıfırlama görünümü de varsayılana döndürdü', Math.abs(s.orbitTarget) < 1e-6 && Math.abs(s.orbitYaw) < 1e-6, `hedef=${s.orbitTarget} yaw=${s.orbitYaw}`);
 
 // El kaybolunca (kamera karşısında el yok) işaretçi pasifleşir
 await page.evaluate(() => { window.__fakeHand.enabled = false; });

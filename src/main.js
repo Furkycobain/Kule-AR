@@ -2,7 +2,7 @@
 import { JengaGame, PULL_CLEAR, PULL_MAX, PULL_LIFT } from './game.js';
 import { PLAYER_NAMES, H } from './config.js';
 import { Stage } from './stage.js';
-import { HandTracker, buildDemoHand, HAND_BONES, FINGERTIPS, PINCH_ON, PINCH_NEAR } from './hand.js';
+import { HandTracker, buildDemoHand, HAND_BONES, FINGERTIPS, PINCH_ON, PINCH_NEAR, PALM_ROT_GAIN, PALM_ROT_DEADZONE, PALM_ROT_MAX_STEP } from './hand.js';
 import { SoundKit } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -21,6 +21,7 @@ const ICONS = {
   back: ico('<path d="M9.5 5.5 4.8 10.2l4.7 4.7"/><path d="M4.8 10.2h9.7a5 5 0 0 1 5 5v3.3"/>'),
   drop: ico('<path d="M12 4v11"/><path d="M7.5 11l4.5 4.5L16.5 11"/><path d="M5 20h14"/>'),
   eye: ico('<path d="M2.8 12c2.4-4 5.4-6 9.2-6s6.8 2 9.2 6c-2.4 4-5.4 6-9.2 6s-6.8-2-9.2-6z"/><circle cx="12" cy="12" r="2.6"/>'),
+  turn: ico('<path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.8 4.4v4.2h-4.2"/>'),
 };
 
 const ui = {
@@ -53,6 +54,7 @@ const app = {
   mouse: { x: window.innerWidth * 0.65, y: window.innerHeight * 0.45, down: false },
   demo: { pinchT: 0 },
   grab: null, // { index, kind: 'pull'|'carry', ... }
+  palmRot: { tracking: false, lastRoll: 0 }, // açık avuçla kule döndürme (kamera modu)
   hoverIdx: -1,
   flash: null, // { icon, text, until }
   peakLayers: 18,
@@ -115,7 +117,12 @@ function onGameEvent(evt) {
         setFlash('back', 'Blok yerinde kaldı. Biraz daha çekmeyi dene.', 2100);
       } else if (evt.outcome === 'dropped') {
         sound.returnDrop();
-        setFlash('drop', 'Blok kulenin dışına düştü — alıp üste koyabilirsin.', 2500);
+        if (evt.turnChanged) {
+          app.flash = null;
+          setFlash('drop', `${PLAYER_NAMES[evt.dropper]} bloğu yere bıraktı. Sıra ${PLAYER_NAMES[evt.next]}’de.`, 2800);
+        } else {
+          setFlash('drop', 'Blok kulenin dışına düştü — alıp üste koyabilirsin.', 2500);
+        }
       }
       break;
     case 'placed':
@@ -246,6 +253,8 @@ function updateHint(p, stats, now) {
     if (g && g.valid) {
       text = 'Bırakınca buraya oturur';
       badge = `Kat ${g.layer + 1} · ${slotLabel(g.orient, g.slot)}`;
+    } else if (game.carryFromTower) {
+      text = 'Hayalet yuvaya götür · yere bırakırsan sıra geçer';
     } else {
       text = 'Bloğu kulenin üstündeki hayalet yuvaya götür';
     }
@@ -259,6 +268,9 @@ function updateHint(p, stats, now) {
     if (!p.landmarks) {
       icon = 'eye';
       text = 'Elini kameraya göster; avucun ve parmakların görünsün';
+    } else if (p.openPalm && app.hoverIdx < 0) {
+      icon = 'turn';
+      text = 'Avucunu sağa ya da sola yatırarak kuleyi döndür';
     } else {
       icon = 'pinch';
       text = 'Bir bloğu başparmağın ve işaret parmağınla kıstır, sonra kendine doğru çek';
@@ -367,6 +379,7 @@ function enterPlay() {
   app.peakLayers = 18;
   app.prevPinch = false;
   app.pinchArmed = true;
+  app.palmRot.tracking = false;
   app.hoverIdx = -1;
   ui.welcome.hidden = true;
   applyBodyClasses();
@@ -411,6 +424,7 @@ function stopCamera() {
   app.cameraOn = false;
   app.prevPinch = false;
   app.pinchArmed = true;
+  app.palmRot.tracking = false;
   if (app.grab && (game.state === 'pull' || game.state === 'carry')) releaseGrab();
   applyScene();
   sound.ui();
@@ -428,6 +442,7 @@ function setMode(mode, { silent = false } = {}) {
   app.mode = mode;
   app.prevPinch = false;
   app.pinchArmed = true;
+  app.palmRot.tracking = false;
   app.hoverIdx = -1;
   app.flash = null;
   try { localStorage.setItem('kule-ar-mode', mode); } catch { /* yoksay */ }
@@ -445,7 +460,9 @@ function resetTower({ silent = false } = {}) {
   app.flash = null;
   app.prevPinch = false;
   app.pinchArmed = true;
+  app.palmRot.tracking = false;
   app.peakLayers = 18;
+  stage.setOrbit(0); // yeni kule varsayılan görünümle başlar
   game.reset();
   if (!silent) {
     sound.unlock();
@@ -487,7 +504,10 @@ async function toggleFullscreen() {
 function resolvePointer(dt, now) {
   if (app.mode === 'el' && app.cameraOn) {
     const h = tracker.update(now);
-    return { x: h.x, y: h.y, pinch: !!(h.pinch && h.active), active: !!h.active, landmarks: h.landmarks || null, ratio: h.ratio, source: 'camera' };
+    return {
+      x: h.x, y: h.y, pinch: !!(h.pinch && h.active), active: !!h.active, landmarks: h.landmarks || null,
+      ratio: h.ratio, openPalm: !!h.openPalm, palmRoll: h.palmRoll, source: 'camera',
+    };
   }
   const pinching = app.mouse.down && app.phase === 'play' && !app.helpOpen && !app.gameoverOpen;
   const target = pinching ? 1 : 0;
@@ -566,6 +586,42 @@ function releaseGrab() {
 function pickComfortable(ndc, px, py) {
   const radius = clamp(Math.min(window.innerWidth, window.innerHeight) * 0.045, 26, 52);
   return stage.pickNear(ndc, px, py, game.blocks, radius);
+}
+
+/**
+ * Açık avuçla kuleyi döndür: el ekranda sağa/sola yatınca (bilek → orta parmak kökü vektörünün
+ * dikeyden sapması) kule aynı yöne döner. Dönme miktarı elin yatışıyla orantılıdır
+ * (PALM_ROT_GAIN): ±90° yatış tam 360° tur eder; el düzeltilip yeniden yatırılarak tur
+ * sürdürülebilir. Küçük titremeler ölü bölgeyle yok sayılır. Yalnızca oyun sırasında, kamera
+ * modunda, el boştayken (blok tutulmuyorken) ve avuç açıkken (kıstırma yokken) çalışır.
+ */
+function updatePalmRotation(p) {
+  const pivot = app.palmRot;
+  const canRotate = app.mode === 'el' && app.cameraOn && app.phase === 'play' && !app.helpOpen && !app.gameoverOpen
+    && p.source === 'camera' && p.active && p.openPalm && !p.pinch && typeof p.palmRoll === 'number'
+    && game.state === 'idle' && !game.overInfo;
+  if (!canRotate) {
+    pivot.tracking = false;
+    return;
+  }
+  if (!pivot.tracking) {
+    // Avuç yeni göründü: mevcut açıyı dayanak al, ilk karede kule zıplamasın.
+    pivot.tracking = true;
+    pivot.lastRoll = p.palmRoll;
+    return;
+  }
+  let d = p.palmRoll - pivot.lastRoll;
+  if (d > Math.PI) d -= Math.PI * 2;
+  else if (d < -Math.PI) d += Math.PI * 2;
+  if (Math.abs(d) > PALM_ROT_MAX_STEP) {
+    // Takip sıçraması (el kaybolup başka açıdan döndü): birikime katma.
+    pivot.lastRoll = p.palmRoll;
+    return;
+  }
+  if (Math.abs(d) < PALM_ROT_DEADZONE) return;
+  pivot.lastRoll = p.palmRoll;
+  // El ekranda sağa (saat yönünde) yatınca kulenin ön yüzü de sağa dönsün: kamera ters yöne dolanır.
+  stage.orbitBy(-d * PALM_ROT_GAIN);
 }
 
 function stepInteraction(p, now) {
@@ -686,6 +742,8 @@ function drawHand(p) {
 function step(dt, now) {
   const p = resolvePointer(dt, now);
   app.pointer = p;
+  updatePalmRotation(p);
+  stage.updateOrbit(dt);
   stepInteraction(p, now);
   game.update(dt);
   const st = game.state;
@@ -820,6 +878,10 @@ function init() {
         pointer: { x: p.x, y: p.y, pinch: p.pinch, active: p.active, source: p.source, hasLandmarks: !!p.landmarks, ratio: typeof p.ratio === 'number' ? p.ratio : null },
         hoverIdx: app.hoverIdx, grabKind: app.grab ? app.grab.kind : null, peakLayers: app.peakLayers,
         pinchArmed: app.pinchArmed,
+        orbitYaw: stage.orbitYaw, orbitTarget: stage.orbitTarget,
+        openPalm: !!p.openPalm, palmTracking: app.palmRot.tracking,
+        palmRoll: typeof p.palmRoll === 'number' ? p.palmRoll : null,
+        carryFromTower: game.carryFromTower,
         gameoverOpen: app.gameoverOpen, helpOpen: app.helpOpen, flash: app.flash ? app.flash.text : null,
         trackerStatus: tracker.status, trackerDelegate: tracker.delegate,
       };

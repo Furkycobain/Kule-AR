@@ -23,6 +23,16 @@ const PINCH_OFF_FRAMES = 3;  // üst üste 3 kare açıksa bırak
 const LOST_MS = 320;
 const SIDE_PINCH_WEIGHT = 1.15;
 
+// Açık avuçla kule döndürme: el ekranda 1° yatınca kule 2° döner; sağ/sol ±90° yatış tam bir
+// 360° tura karşılık gelir. Küçük titremeler ölü bölgeyle yok sayılır, takip sıçramaları atlanır.
+export const PALM_ROT_GAIN = 2.0;
+export const PALM_ROT_DEADZONE = 0.026; // rad (~1.5°)
+export const PALM_ROT_MAX_STEP = 0.6;   // rad/kare (~34°)
+// Parmak uzatılmış sayılsın mı: uç (tip), orta boğumdan (PIP) bileğe bu oranda daha uzaksa.
+const FINGER_JOINTS = [[6, 8], [10, 12], [14, 16], [18, 20]];
+const PALM_MIN_EXTENDED = 3;
+const PALM_EXT_RATIO = 1.12;
+
 const _v2 = { x: 0, y: 0 };
 
 /** P noktasının AB doğru parçasına en kısa uzaklığı (2B). */
@@ -64,6 +74,8 @@ export class HandTracker {
     this.pointer = { x: 0, y: 0 };
     this.landmarksPx = null;
     this.hasPointer = false;
+    this.openPalm = false;
+    this.palmRoll = null;
     this.frameId = 0;
   }
 
@@ -162,6 +174,8 @@ export class HandTracker {
     this.ratio = 0;
     this.active = false;
     this.landmarksPx = null;
+    this.openPalm = false;
+    this.palmRoll = null;
     this._setStatus('ready');
   }
 
@@ -182,6 +196,8 @@ export class HandTracker {
     this.ratio = 0;
     this.landmarksPx = null;
     this.hasPointer = false;
+    this.openPalm = false;
+    this.palmRoll = null;
     this.lastResults = null;
     if (this.status !== 'error') this._setStatus('idle');
   }
@@ -202,7 +218,7 @@ export class HandTracker {
   update(nowMs) {
     const out = {
       active: false, x: this.pointer.x, y: this.pointer.y, pinch: false,
-      landmarks: null, ratio: this.ratio,
+      landmarks: null, ratio: this.ratio, openPalm: false, palmRoll: null,
     };
     if (!this.cameraOn || !this.landmarker) return out;
 
@@ -268,6 +284,19 @@ export class HandTracker {
         }
       }
 
+      // Açık avuç ve yatış açısı (kule döndürme). Dört parmaktan en az üçünün ucu orta boğumundan
+      // belirgin biçimde uzaktaysa parmaklar açıktır; kıstırma sırasında ya da kıstırma eşiğinin
+      // hemen üstündeki yarım yumrukta avuç "açık" sayılmaz, böylece tutarken kule dönmez.
+      const fromWrist = (i) => Math.hypot(px[i].x - px[0].x, px[i].y - px[0].y);
+      let extended = 0;
+      for (const [pip, tip] of FINGER_JOINTS) {
+        if (fromWrist(tip) > fromWrist(pip) * PALM_EXT_RATIO) extended++;
+      }
+      // Bilek (0) → orta parmak kökü (9) vektörünün dikeyden sapması; ekranda sağa yatınca pozitif.
+      const palmLen = fromWrist(9);
+      this.palmRoll = Math.atan2(px[9].x - px[0].x, px[0].y - px[9].y);
+      this.openPalm = extended >= PALM_MIN_EXTENDED && !this.pinch && ratio > PINCH_OFF && palmLen > 8;
+
       // İşaretçi daima işaret parmağı ucudur. Kıstırmada başparmak işaret ucuna gelir; böylece
       // parmaklar açılırken (tutma oturmadan önceki karelerde) işaretçi başparmağın uzağa
       // kaymasıyla sürüklenmez ve bırakma her zaman hedeflenen yerde gerçekleşir.
@@ -298,6 +327,8 @@ export class HandTracker {
       this._offCount = 0;
       this.ratio = 0;
       this.hasPointer = false;
+      this.openPalm = false;
+      this.palmRoll = null;
       return out;
     } else {
       // Kısa kayıplarda son iskeleti birkaç kare daha göster.
@@ -310,6 +341,8 @@ export class HandTracker {
     out.pinch = this.pinch;
     out.landmarks = this.active ? this.landmarksPx : null;
     out.ratio = this.ratio;
+    out.openPalm = this.active && this.openPalm;
+    out.palmRoll = this.palmRoll;
     return out;
   }
 }

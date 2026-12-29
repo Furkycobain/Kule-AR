@@ -48,7 +48,60 @@ export class Stage {
     this.ghostAlpha = 0;
     this.width = 1;
     this.height = 1;
+
+    // Yörünge: kamera, kule ekseni (dikey) etrafında döner. orbitTarget hedeftir, orbitYaw
+    // her karede ona yumuşakça yaklaşır (updateOrbit). 0 = varsayılan görünüm.
+    this.orbitYaw = 0;
+    this.orbitTarget = 0;
+    this.orbitCenter = new THREE.Vector3();
+    this.baseOffset = new THREE.Vector3(4.15, 3.25, 8.15);
+    this.fit = 1;
     this.resize();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Yörünge (kuleyi döndürme)
+  // ---------------------------------------------------------------------------
+
+  /** Kamerayı yörünge açısına yerleştir; ışın/izdüşüm yardımcıları güncel matrisi kullansın. */
+  _applyOrbit() {
+    const c = Math.cos(this.orbitYaw);
+    const s = Math.sin(this.orbitYaw);
+    const b = this.baseOffset;
+    const f = this.fit;
+    const tx = this.orbitCenter.x;
+    const ty = this.orbitCenter.y;
+    // (b.x, b.z) ofsetini Y ekseni etrafında orbitYaw kadar döndür.
+    this.camera.position.set(
+      tx + (b.x * c + b.z * s) * f,
+      ty + b.y * f,
+      (-b.x * s + b.z * c) * f,
+    );
+    this.camera.lookAt(this.orbitCenter);
+    this.camera.updateMatrixWorld(true);
+  }
+
+  /** Yörünge hedefini delta kadar döndür (radyan; pozitif = kamera +X tarafına dolanır). */
+  orbitBy(delta) {
+    if (!Number.isFinite(delta) || delta === 0) return;
+    this.orbitTarget += delta;
+  }
+
+  /** Yörüngeyi anında verilen açıya getir (hedef ve güncel). */
+  setOrbit(yaw) {
+    this.orbitTarget = yaw;
+    this.orbitYaw = yaw;
+    this._applyOrbit();
+  }
+
+  /** Hedef açıya yumuşak yaklaş; her karede etkileşimden önce çağrılır. */
+  updateOrbit(dt) {
+    const diff = this.orbitTarget - this.orbitYaw;
+    if (Math.abs(diff) < 1e-5) return;
+    const k = 1 - Math.exp(-Math.max(0, dt) * 12);
+    this.orbitYaw += diff * k;
+    if (Math.abs(this.orbitTarget - this.orbitYaw) < 1e-5) this.orbitYaw = this.orbitTarget;
+    this._applyOrbit();
   }
 
   // ---------------------------------------------------------------------------
@@ -198,13 +251,10 @@ export class Stage {
     const wideT = THREE.MathUtils.smoothstep(aspect, 1.08, 1.5);
     const targetX = THREE.MathUtils.lerp(0.0, -0.82, wideT);
     const targetY = THREE.MathUtils.lerp(1.55, 1.42, wideT);
-    const fit = Math.max(1, 1.42 / aspect) * (aspect < 1 ? 1.04 : 1);
-    const offset = new THREE.Vector3(4.15, 3.25, 8.15).multiplyScalar(fit);
-    this.camera.position.set(targetX + offset.x, targetY + offset.y, offset.z);
-    _v.set(targetX, targetY, 0);
-    this.camera.lookAt(_v);
+    this.fit = Math.max(1, 1.42 / aspect) * (aspect < 1 ? 1.04 : 1);
+    this.orbitCenter.set(targetX, targetY, 0);
     this.camera.updateProjectionMatrix();
-    this.camera.updateMatrixWorld(true);
+    this._applyOrbit();
   }
 
   // ---------------------------------------------------------------------------

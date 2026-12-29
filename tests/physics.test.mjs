@@ -230,7 +230,7 @@ section('4) Üç blokla yeni kat tamamlama ve katman yönünün değişmesi');
 }
 
 // ---------------------------------------------------------------------------
-section('5) Erken bırakma, gevşek blok ve tekrar yerleştirme');
+section('5) Erken bırakma, yere bırakma = otomatik sıra geçişi, gevşek blok ve tekrar yerleştirme');
 {
   const game = new JengaGame();
   step(game, 0.3);
@@ -240,20 +240,60 @@ section('5) Erken bırakma, gevşek blok ve tekrar yerleştirme');
   check('erken bırakma sonrası kule ayakta', s.state === 'idle' && !s.over, `durum=${s.state}${s.over ? '/over' : ''}, top=${s.top.toFixed(3)}`);
   check('hamle sayılmadı', s.moves[0] === 0 && s.player === 0);
 
+  // Oyuncu 1 kuleden blok çeker ve yere (kule dışına) bırakır: hamle sayılır, sıra Oyuncu 2'ye geçer.
   const drop = playMove(game, 12 * 3 + 2, { releaseMode: 'outside' });
+  const dropEvt = drop.events.find((e) => e.type === 'release');
   s = game.getStats();
   check('kule dışına bırakma: dropped', drop.outcome === 'dropped', `outcome=${drop.outcome}`);
-  check('gevşek blok hamle sayılmadı', s.moves[0] === 0 && s.player === 0);
+  check('yere bırakma olayı: kuleden çıkan blok, sıra değişti', !!dropEvt && dropEvt.fromTower === true && dropEvt.turnChanged === true && dropEvt.dropper === 0 && dropEvt.next === 1, JSON.stringify(dropEvt));
+  check('yere bırakınca hamle sayıldı, sıra otomatik Oyuncu 2’ye geçti', s.moves[0] === 1 && s.moves[1] === 0 && s.player === 1 && s.state === 'idle' && !s.over, `moves=${JSON.stringify(s.moves)} player=${s.player} durum=${s.state}`);
   step(game, 1.5);
   const looseBlock = game.blocks[12 * 3 + 2];
   const lp = looseBlock.body.position;
   check('gevşek blok masaya düştü, taşıma modu', lp.y < 0.25 && Math.abs(lp.x) > 0.9 && game.getGrabMode(looseBlock.index) === 'carry', `pos=(${lp.x.toFixed(2)}, ${lp.y.toFixed(2)}, ${lp.z.toFixed(2)}) mod=${game.getGrabMode(looseBlock.index)}`);
+
+  // Sıra Oyuncu 2'de. Önceden düşmüş gevşek bloğu alıp tekrar kule dışına bırakmak sırayı değiştirmez.
+  const reEvents = [];
+  const prevHandler = game.onEvent;
+  game.onEvent = (e) => { reEvents.push(e); prevHandler(e); };
+  const looseCur = game.beginCarry(looseBlock.index);
+  const topNow = game.getStats().top;
+  step(game, 0.4, (t) => {
+    const u = easeInOut(t);
+    game.setHeldTarget(looseCur.x + (1.8 - looseCur.x) * u, looseCur.y + (topNow + 0.55 - looseCur.y) * u, looseCur.z + (0.6 - looseCur.z) * u);
+  });
+  game.updateGhost(game.heldTarget);
+  const reOutcome = game.releaseHeld();
+  game.onEvent = prevHandler;
+  step(game, 1.2);
+  const reEvt = reEvents.find((e) => e.type === 'release');
+  s = game.getStats();
+  check('gevşek bloğu yere bırakmak sıra değiştirmez, hamle yazılmaz', reOutcome === 'dropped' && !!reEvt && reEvt.fromTower === false && reEvt.turnChanged === false && s.moves[0] === 1 && s.moves[1] === 0 && s.player === 1, `outcome=${reOutcome} evt=${JSON.stringify(reEvt)} moves=${JSON.stringify(s.moves)} player=${s.player}`);
+
+  // Oyuncu 2 gevşek bloğu alıp üste koyar: bu Oyuncu 2'nin hamlesi olur, sıra Oyuncu 1'e döner.
   const place = playMove(game, looseBlock.index);
   s = game.getStats();
-  check('gevşek blok alınıp üste kondu', place.outcome === 'placing' && s.moves[0] === 1 && s.player === 1, `outcome=${place.outcome}, hedef=${place.ghost ? place.ghost.layer + '/' + place.ghost.slot : 'yok'}`);
+  check('gevşek blok alınıp üste kondu (Oyuncu 2’nin hamlesi)', place.outcome === 'placing' && s.moves[1] === 1 && s.moves[0] === 1 && s.player === 0, `outcome=${place.outcome}, hedef=${place.ghost ? place.ghost.layer + '/' + place.ghost.slot : 'yok'}, moves=${JSON.stringify(s.moves)}, player=${s.player}`);
   step(game, 1.5);
   s = game.getStats();
   check('gevşek blok yerleştikten sonra kule sağlam', s.state === 'idle' && !s.over && s.blocksInTower === 54, `blok=${s.blocksInTower}, durum=${s.state}${s.over ? '/over' : ''}`);
+}
+
+// ---------------------------------------------------------------------------
+section('5b) Yere bırakma sırayı iki oyuncu arasında ileri taşır');
+{
+  const game = new JengaGame();
+  step(game, 0.3);
+  const e1 = playMove(game, 12 * 3 + 1, { releaseMode: 'outside' }); // Oyuncu 1 (kat 12 orta blok)
+  const s1 = game.getStats();
+  check('1. yere bırakma: P1 sayacı 1, sıra P2de', e1.outcome === 'dropped' && s1.moves[0] === 1 && s1.moves[1] === 0 && s1.player === 1, `moves=${JSON.stringify(s1.moves)} player=${s1.player}`);
+  step(game, 1.2);
+  const e2 = playMove(game, 16 * 3 + 0, { releaseMode: 'outside' }); // Oyuncu 2
+  const s2 = game.getStats();
+  check('2. yere bırakma: P2 sayacı 1, sıra P1e döndü', e2.outcome === 'dropped' && s2.moves[0] === 1 && s2.moves[1] === 1 && s2.player === 0 && s2.state === 'idle' && !s2.over, `moves=${JSON.stringify(s2.moves)} player=${s2.player} durum=${s2.state}${s2.over ? '/over' : ''}`);
+  check('kulede 52 blok kaldı, iki blok masada', s2.blocksInTower === 52, `blok=${s2.blocksInTower}`);
+  const e2evt = e2.events.find((e) => e.type === 'release');
+  check('2. olayda sorumlu P2, sıradaki P1', !!e2evt && e2evt.dropper === 1 && e2evt.next === 0 && e2evt.turnChanged === true, JSON.stringify(e2evt));
 }
 
 // ---------------------------------------------------------------------------

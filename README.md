@@ -1,6 +1,6 @@
 # Kule — AR masa üstü jenga
 
-Kameranı ve elini kullanarak oynanan artırılmış gerçeklik masa üstü jenga oyunu. Web kamerası görüntüsü aynalanmış arka plana akar, 54 bloklu ahşap kule onun üzerine üç boyutlu katman olarak çizilir; bloğu başparmağın ve işaret parmağınla kıstırır, kendine doğru çeker, kulenin tepesindeki boş yuvaya bırakırsın. Sıra iki oyuncu arasında geçer, kuleyi deviren turu kaybeder.
+Kameranı ve elini kullanarak oynanan artırılmış gerçeklik masa üstü jenga oyunu. Web kamerası görüntüsü aynalanmış arka plana akar, 54 bloklu ahşap kule onun üzerine üç boyutlu katman olarak çizilir; bloğu başparmağın ve işaret parmağınla kıstırır, kendine doğru çeker, kulenin tepesindeki boş yuvaya bırakırsın. Çektiğin bloğu yere bırakırsan da hamle sayılır ve sıra otomatik olarak diğer oyuncuya geçer. Açık avucunu ekrana gösterip sağa ya da sola yatırarak kuleyi 360°'ye kadar döndürebilirsin. Sıra iki oyuncu arasında geçer, kuleyi deviren turu kaybeder.
 
 Kamera yoksa ya da elini göstermek istemiyorsan oyun tamamen fareyle de oynanabilir: fareyle sürüklenen **örnek el** (iskelet) ya da doğrudan **Fare** modu. Üç giriş yolu da aynı kıstırma / çekme / taşıma / bırakma hattını besler.
 
@@ -28,11 +28,12 @@ npm run serve      # dist/ klasörünü sun (derlemeden)
 
 ## Nasıl oynanır
 
-Her tur sırayla şu üç adımdan oluşur:
+Her tur sırayla şu adımlardan oluşur:
 
 1. **Tut** — Bir bloğu başparmağınla işaret parmağını birleştirip kıstır (Fare modunda bloktan basılı tut). İşaretçi daima işaret parmağının ucudur. Kamerada kıstırma iki şekilde tutar: açık elle bloğun üstüne gelip kıstır ya da önce kıstırıp kapalı elle bloğun üstüne gel. Parmakların birleşmeye yaklaştıkça işaretçi halkasının çevresindeki kehribar yay dolar; yay dolunca blok tutulur. El titremesi için seçim, bloğun çevresinde küçük bir toleransla yapılır: işaret parmağın bloğun tam üstünden birkaç piksel kaysa bile seçili blok (çerçeveli blok) tutulur.
 2. **Çek** — Bloğu kendi uzun ekseninde yavaşça dışarı kaydır. İpucu çubuğundaki ölçer ilerlemeyi gösterir; yeterince çıkınca (ölçerin işaret çizgisi) blok otomatik olarak "taşıma"ya geçer. Erken bırakırsan blok olduğu yerde kalır ("Blok yerinde kaldı" uyarısı çıkar) ve hamle sayılmaz.
-3. **Yerleştir** — Bloğu kulenin üstündeki kehribar **hayalet yuvaya** götür ve bırak. Hayalet geçerliyken ipucu "Bırakınca buraya oturur · Kat N · ön/orta/arka yuva" diye yazar. Bırakınca blok yuvaya oturur, sıra diğer oyuncuya geçer.
+3. **Yerleştir ya da yere bırak** — Bloğu kulenin üstündeki kehribar **hayalet yuvaya** götür ve bırak. Hayalet geçerliyken ipucu "Bırakınca buraya oturur · Kat N · ön/orta/arka yuva" diye yazar. Bırakınca blok yuvaya oturur, sıra diğer oyuncuya geçer. Alternatif olarak çektiğin bloğu kulenin dışına, yere/masaya bırakabilirsin: blok masada kalır, bu da bir hamle sayılır ve sıra otomatik olarak diğer oyuncuya geçer ("Oyuncu 1 bloğu yere bıraktı. Sıra Oyuncu 2'de.").
+4. **Döndür (kamera)** — Kameradayken avucunu ekrana aç ve sağa ya da sola yatır: kule elinle birlikte döner. Dönme miktarı elin yatışıyla orantılıdır (1° yatış = 2° dönüş); ±90° yatış tam bir 360° tur eder. Elini düzeltip yeniden yatırarak turu sürdürebilir, kuleyi her açıdan inceleyebilirsin. Blok tutarken, kıstırırken ya da el kapalıyken kule dönmez.
 
 Kurallar ve ayrıntılar:
 
@@ -40,7 +41,7 @@ Kurallar ve ayrıntılar:
 - Yeni bloklar önce yarım kalan en üst katı tamamlar, orası dolunca bir üst katı açar.
 - Kule tamamen fizikle çalışır: ağır katları çekmek üstteki katları kaydırır, yanlış blok ya da aceleci çekme kuleyi devirebilir. Çekme sırasında tutulan blok hedefine kinematik olarak sürüklenir, üstündeki katlar serbest kalır.
 - Kule devrilirse **son dokunan oyuncu** turu kaybeder, diğer oyuncu kazanır. Kule kendiliğinden devrilirse son hamleyi yapan sorumlu tutulur.
-- Blok kule dışına düşerse veya elden kaçarsa onu tekrar tutup (kule dışındaki bir blok doğrudan taşıma modunda tutulur) üstteki yuvaya koyabilirsin. Uygun olmayan bir yerde bırakılan blok düşer, hamle sayılmaz; bu sırada kule devrilirse sorumluluk son dokunan oyuncudadır.
+- **Yere bırakma:** Kuleden çektiğin bloğu hayalet yuva dışında bir yere bırakırsan blok serbest düşer, masada gevşek blok olarak kalır; hamle sana yazılır ve sıra otomatik olarak diğer oyuncuya geçer. Sırası gelen oyuncu isterse masadaki gevşek bloğu alıp (kule dışındaki bir blok doğrudan taşıma modunda tutulur) üstteki yuvaya koyabilir; bu da onun hamlesi sayılır. Daha önce düşmüş gevşek bir bloğu alıp tekrar yere bırakmak sırayı değiştirmez. Bu sırada kule devrilirse sorumluluk son dokunan oyuncudadır.
 - Oyun sonu ekranında **Yeni kule kur** sıfırdan başlatır, **Tahtaya bak** devrilmiş kuleyi incelerken yeni blok tutulamaz.
 
 Kısayollar:
@@ -61,7 +62,7 @@ Kısayollar:
 
 | Mod | Ne yapar |
 | --- | --- |
-| **El · kamera açık** | Web kamerası aynalanmış ve hafif karartılmış arka plana akar; zemin gizlenir, kule ve el iskeleti görüntünün üzerine çizilir. MediaPipe el modeli (WASM, yerel dosyalardan) kare başına 21 nokta çıkarır. Kıstırma oranı = başparmak ucu (4) ile işaret ucu (8) arasındaki uzaklık ÷ avuç boyu (en/boy düzeltmeli; yan kıstırmada başparmağın işaret parmağının son boğumuna uzaklığı da hesaba katılır). Oran 0.5'in altına üst üste 2 karede inince tutar, 0.8'in üstüne üst üste 3 karede çıkınca bırakır (histerezis). İşaretçi ışını bloğu tam ıskalarsa ekranda işaretçiye en yakın blok (ekran kısa kenarının ~%4.5'i kadar, 26–52 px) seçilir. El kaybolunca işaretçi beklemeye döner. |
+| **El · kamera açık** | Web kamerası aynalanmış ve hafif karartılmış arka plana akar; zemin gizlenir, kule ve el iskeleti görüntünün üzerine çizilir. MediaPipe el modeli (WASM, yerel dosyalardan) kare başına 21 nokta çıkarır. Kıstırma oranı = başparmak ucu (4) ile işaret ucu (8) arasındaki uzaklık ÷ avuç boyu (en/boy düzeltmeli; yan kıstırmada başparmağın işaret parmağının son boğumuna uzaklığı da hesaba katılır). Oran 0.5'in altına üst üste 2 karede inince tutar, 0.8'in üstüne üst üste 3 karede çıkınca bırakır (histerezis). İşaretçi ışını bloğu tam ıskalarsa ekranda işaretçiye en yakın blok (ekran kısa kenarının ~%4.5'i kadar, 26–52 px) seçilir. El kaybolunca işaretçi beklemeye döner. **Kule döndürme:** dört parmaktan en az üçü uzatılmış ve kıstırma yoksa avuç "açık" sayılır; bilek (0) → orta parmak kökü (9) vektörünün dikeyden sapması (yatış) izlenir, yatış değişimi × 2 yörünge açısına eklenir (ölü bölge ~1,5°, kare başına ~34°'yi aşan takip sıçramaları atılır, kamera hedefe yumuşakça yaklaşır). Kule yalnızca oyun sırasında, el boştayken ve avuç açıkken döner; 3B seçim, hayalet yuva ve taşıma hesapları dönen kamerayla çalışır. |
 | **El · kamera kapalı** | Stüdyo görünümü (opak zemin, döner ahşap tabla). Örnek el iskeleti fareyi takip eder; basılı tutunca kıstırır. Kamera kullanmadan el modunun tamamını dener. |
 | **Fare** | İşaretçi doğrudan imleçtir; bloktan basılı tutup sürükleyerek çıkarır, hayalet yuvaya bırakırsın. İskelet çizilmez. |
 
@@ -88,8 +89,8 @@ Kule-AR/
 ├─ src/
 │  ├─ config.js          Ölçüler, sabitler, oyuncu adları
 │  ├─ game.js            Fizik dünyası, kurallar, çekme / taşıma / yerleştirme, sıra
-│  ├─ stage.js           Three.js sahnesi, kamera, ışık, seçme / izdüşüm yardımcıları
-│  ├─ hand.js            Kamera + MediaPipe el takibi, kıstırma mantığı, iskelet çizimi
+│  ├─ stage.js           Three.js sahnesi, yörüngeli kamera (kule döndürme), ışık, seçme / izdüşüm yardımcıları
+│  ├─ hand.js            Kamera + MediaPipe el takibi, kıstırma ve açık avuç (yatış) mantığı
 │  ├─ textures.js        Ahşap, tabla ve zemin dokuları (canvas)
 │  ├─ audio.js           WebAudio ile sentezlenen ses efektleri (dosya yok)
 │  ├─ styles.css         Tasarım sistemi ve bileşen stilleri
@@ -125,18 +126,20 @@ Son doğrulama sonuçları (Edge headless, Windows):
 
 | Test | Sonuç | Kapsam |
 | --- | --- | --- |
-| `npm test` | 46 / 46 | Yeni kule dengesi (30 sn sallanmadan ayakta), çekme / taşıma / bırakma, hatalı bırakma, sıra geçişi, kule devrilince kaybedenin belirlenmesi, sıfırlama, düşen bloğun kurtarılması |
-| `npm run test:e2e` | 93 / 93 | Karşılama, izin verilmeyen kamera hatası, örnek elle tam hamle (tut → eksende çek → taşı → hayalet yuva → bırak), kısmi çekip bırakma, `R` sıfırlama, Fare modunda iki ardışık hamle, yardım, ses tercihi, kule devrilmesi ve oyun sonu, ikinci çöküş, konsol temizliği |
-| `npm run test:camera` | 40 / 40 | Edge'in sahte kamera cihazıyla gerçek kamera akışı ve gerçek MediaPipe modeli (GPU yetkilisi), AR sınıfları / saydam tuval / gizli zemin, kamera aç-kapa, el iskeleti, kıstırma → çekme → hayalet yuva → bırakma, **kıstırma dayanıklılığı** (bloktan kayan işaretçide toleranslı seçim ve tutma, 0.45/0.62/0.93 oranlarıyla eşik ve histerezis, kapalı kıstırmayı bloğun üstüne götürünce tutma), el kaybolunca bekleme, mod geçişleri |
+| `npm test` | 52 / 52 | Yeni kule dengesi (30 sn sallanmadan ayakta), çekme / taşıma / bırakma, hatalı bırakma, sıra geçişi, **yere bırakma = otomatik sıra geçişi** (kuleden çekilen blok yere bırakılınca hamle sayılır ve sıra diğer oyuncuya geçer; iki oyuncu arasında ileri taşınır; gevşek bloğu tekrar yere bırakmak sırayı değiştirmez), gevşek bloğun kurtarılması, kule devrilince kaybedenin belirlenmesi, sıfırlama |
+| `npm run test:e2e` | 104 / 104 | Karşılama, izin verilmeyen kamera hatası, örnek elle tam hamle (tut → eksende çek → taşı → hayalet yuva → bırak), kısmi çekip bırakma, `R` sıfırlama, Fare modunda iki ardışık hamle, **yere bırakma → sıra otomatik geçer** (gerçek fare olaylarıyla: blok çekilir, kulenin uzağında bırakılır; hamle, sıra, DOM, ipucu ve geri bildirim kontrol edilir), yardım, ses tercihi, kule devrilmesi ve oyun sonu, ikinci çöküş, konsol temizliği |
+| `npm run test:camera` | 54 / 54 | Edge'in sahte kamera cihazıyla gerçek kamera akışı ve gerçek MediaPipe modeli (GPU yetkilisi), AR sınıfları / saydam tuval / gizli zemin, kamera aç-kapa, el iskeleti, kıstırma → çekme → hayalet yuva → bırakma, **kıstırma dayanıklılığı** (bloktan kayan işaretçide toleranslı seçim ve tutma, 0.45/0.62/0.93 oranlarıyla eşik ve histerezis, kapalı kıstırmayı bloğun üstüne götürünce tutma), **açık avuçla kule döndürme** (açık avuç algılama ve ipucu, ölü bölge, yatışın 2 katı dönüş, kamera yörüngesinin hedefe yaklaşması, dönen kuleyle ışınla seçim, −90°’den +90°’ye 360°’yi aşan dönüş, tek karelik takip sıçramasının atılması, kıstırırken dönmeme, sıfırlamada görünümün 0’a dönmesi), el kaybolunca bekleme, mod geçişleri |
 | `npm run test:viewports` | 5 / 5 | 1280×720, 1920×1080, 1024×768, 820×1180, 390×844: yatay / dikey taşma yok, HUD panelleri ve ipucu / araç çubuğu birbiriyle ve kuleyle çakışmıyor |
 
-Ekran görüntüleri `tests/out/` klasöründedir (`01…12` stüdyo ve fare modu, `20…24` AR modu, `30…31` pencere boyutları).
+Ekran görüntüleri `tests/out/` klasöründedir (`01…12` stüdyo ve fare modu, `13-drop-pass.png` yere bırakma sonrası sıra geçişi, `20…24` AR modu, `25-ar-rotated.png` ve `26-ar-360.png` açık avuçla döndürülmüş kule, `30…31` pencere boyutları).
 
 ### Dürüst sınırlar
 
 - **Otomatik testler sahte kamera ve enjekte el pozlarıyla çalışır**; gerçek el ise ayrıca canlı denendi: oyun Opera GX'te gerçek web kamerası ve gerçek bir elle açıldığında MediaPipe (GPU) yüklendi, durum çipi "El algılanıyor" oldu, el iskeleti çizildi ve bir blok kıstırılıp kuleden dışarı çekildi. Gerçek elle kıstırma → çekme → taşıma → yuvaya bırakma akışının tamamı ve farklı ışık / mesafe / arka plan koşullarında algılama güvenilirliği sistematik olarak ölçülmedi. Bu canlı deneme, kıstırma eşikleri ve toleranslı seçim eklenmeden önce yapıldı.
 - Otomatik testler **Edge** ile yapıldı (makinede Chrome kurulu değil); hedef Chromium 110+. Oyun ayrıca **Opera GX**'te canlı denendi: sayfa ve WebGL2 (ANGLE, NVIDIA) sorunsuz çalıştı, kamera ve el algılama gerçek profilde de çalıştı. Opera GX'te ilk açılışta sekme bir süre boş kaldıysa sayfayı yenilemek (`F5`) yeterli oldu.
 - Kıstırma eşikleri (aç 0.5 / kapa 0.8) sabit değerlerdir; çok küçük veya çok büyük ellerde, eldivenle ya da ters ışıkta algılama zorlaşabilir. Bu eşikler, toleranslı seçim ve "önce kıstır, sonra bloğa gel" davranışı enjekte edilen 21 noktalı el pozlarıyla doğrulandı; gerçek parmaklarla farklı ışık ve mesafelerde sistematik olarak ölçülmedi. Gerçek elinle denemede kıstırma hâlâ zor tutuyorsa işaretçi halkasındaki kehribar yayın dolup dolmadığına bak (dolmuyorsa başparmağını işaret ucuna daha da yaklaştır); olmazsa Fare modu aynı oyunu eksiksiz oynatır.
+- **Açık avuçla kule döndürme** yalnızca enjekte edilen 21 noktalı avuç pozları döndürülerek (Edge sahte kamera) test edildi; gerçek bir el ile canlı denenmedi. Eşikler sabittir (ölü bölge ~1,5°, kare başına ~34°'yi aşan yatış sıçraması atılır, 2× kazanç). Gerçek kullanımda avucu tam açmayan ya da elini çok hızlı savuran kullanıcıda dönüş kesilebilir veya gecikebilir; MediaPipe'ın el açısını kaçırdığı karelerde kule yerinde kalır (birikim sıfırlanmaz, yeni açıdan devam eder). Döndürme yalnızca El modu + kamera açıkken çalışır; Fare modunda ve kamera kapalıyken kule döndürülemez (kuleyi farklı açıdan görmenin fare/örnek el karşılığı yoktur).
+- **Yere bırakma kuralı** (kuleden çekilen bloğu masaya bırakınca hamle sayılması ve sıranın otomatik geçmesi) hem Node fizik testleriyle hem Edge'de gerçek fare olaylarıyla doğrulandı; gerçek bir el ile canlı denenmedi (el hattı aynı bırakma kodunu kullanır).
 - Masaüstü bir oyundur; küçük dokunmatik ekranlar için tasarlanmadı (390 px genişlikte arayüz taşmaz ama kule küçük kalır, dokunmatik sürükleme ayrı ele alınmadı).
 - Fizik deterministik değildir: aynı blokları çekmek her seferinde birebir aynı sonucu vermez, zaten amaçlanan da budur.
 
@@ -149,6 +152,7 @@ Ekran görüntüleri `tests/out/` klasöründedir (`01…12` stüdyo ve fare mod
 - **El iskeleti çizilmiyor / durum çipi "El bekleniyor" diyor** — Elini kadrajın içine, avuç ve parmaklar görünecek şekilde getir; iyi aydınlatılmış, sabit bir arka plan algılamayı belirgin biçimde iyileştirir.
 - **İlk açılışta kamera birkaç saniye sürer** — Düğme "Kamera açılıyor…" yazarken MediaPipe WASM ikilisi ve el modeli yüklenir (test makinesinde yaklaşık 5 sn); sonraki açılışlar daha hızlıdır. Model hiç yüklenemezse "El takibi modeli yüklenemedi" mesajı çıkar; sayfayı yenileyip tekrar dene.
 - **Opera GX'te sekme boş, koyu bir sayfada kalırsa** — Sunucu çalışıyor olsa bile tarayıcının ilk açılışı uzun sürebilir; sekmeyi yenile (`F5`) ya da adres çubuğuna `http://localhost:5173/` yazıp Enter'a bas. Kamera izni sorulduğunda el ile oynamak için "Bu seferlik izin ver" ya da "Siteyi ziyaret ederken izin ver" seçilebilir.
+- **Kule açık avuçla dönmüyor** — Avucun tamamen açık ve kameraya dönük olmalı (parmaklar bitişik yumruk değil), kıstırma yapmıyor ya da blok tutmuyor olmalısın; ipucu çubuğu "Avucunu sağa ya da sola yatırarak kuleyi döndür" yazıyorsa döndürme etkindir. Elini çok hızlı savurmak takip sıçraması sayılır ve o kare atlanır; elini düzeltip yeniden yatırmak yeterlidir. Bu özellik yalnızca kamera açıkken El modunda çalışır.
 - **Port 5173 kullanımda** — Sunucu kendiliğinden 5174, 5175… portlarına geçer; küçük sunucu penceresindeki adresi kullan ya da pencereyi kapatıp yeniden aç.
 - **Kısayol simgesi eski görünüyor** — Windows simge önbelleği yenilenene kadar birkaç saniye sürebilir; `baslat.bat` dosyasını doğrudan çalıştırmak da aynı oyunu açar.
 

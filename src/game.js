@@ -238,6 +238,7 @@ export class JengaGame {
     this.state = 'idle'; // idle | pull | carry | snapping | over
     this.heldIdx = -1;
     this.heldMode = null;
+    this.carryFromTower = false; // taşınan blok bu hamlede kuleden mi çıktı? (yere bırakınca sıra geçer)
     this.heldTarget = new CANNON.Vec3();
     this.pull = null;
     this.snap = null;
@@ -387,6 +388,7 @@ export class JengaGame {
     this.actor = this.player;
     this.heldIdx = index;
     this.heldMode = 'pull';
+    this.carryFromTower = false;
     this.state = 'pull';
     this.ghost = null;
     this.aim = undefined;
@@ -426,6 +428,7 @@ export class JengaGame {
       this.heldMode = 'carry';
       this.pull = null;
       block.inTower = false;
+      this.carryFromTower = true; // kuleden çekildi: yere bırakılırsa hamle tamamlanır, sıra geçer
       this._setCarryFilters(index);
       this.heldTarget.copy(block.body.position);
       this.ghost = null;
@@ -441,6 +444,8 @@ export class JengaGame {
     this.pull = null;
     this.ghost = null;
     this.aim = undefined;
+    // Kuleye ait olup dışarı kaymış bir blok da kuleden sayılır; önceden düşmüş gevşek blok sayılmaz.
+    this.carryFromTower = !!block.inTower;
     this._setCarryFilters(index);
     this._makeKinematic(block);
     block.inTower = false;
@@ -468,6 +473,7 @@ export class JengaGame {
       this.heldIdx = -1;
       this.heldMode = null;
       this.pull = null;
+      this.carryFromTower = false;
       this.state = 'idle';
       this._emit({ type: 'release', outcome: 'returned', index });
       return 'returned';
@@ -492,12 +498,14 @@ export class JengaGame {
         return 'placing';
       }
 
-      // Uygun yuva yok: blok serbest düşer.
+      // Uygun yuva yok: blok serbest düşer ("yere bırakma").
       this.heldTarget.vsub(block.body.position, _vel);
       _vel.scale(1 / 0.05, _vel);
       const speed = _vel.length();
       if (speed > 4) _vel.scale(4 / speed, _vel);
       const index = this.heldIdx;
+      const fromTower = this.carryFromTower;
+      const dropper = this.player;
       this._resetFilters();
       this._makeDynamic(block, { inertia: this._restInvInertia });
       block.body.velocity.copy(_vel);
@@ -507,8 +515,23 @@ export class JengaGame {
       this.heldMode = null;
       this.pull = null;
       this.ghost = null;
+      this.carryFromTower = false;
       this.state = 'idle';
-      this._emit({ type: 'release', outcome: 'dropped', index });
+      let turnChanged = false;
+      if (fromTower) {
+        // Bu hamlede kuleden çekilen blok yere bırakıldı: hamle tamamlandı sayılır ve sıra
+        // otomatik olarak diğer oyuncuya geçer. Blok masada kalır (gevşek blok).
+        this.moves[dropper] += 1;
+        this.actor = dropper;
+        this.player = 1 - dropper;
+        this.collapseTimer = 0;
+        turnChanged = true;
+      }
+      this._emit({
+        type: 'release', outcome: 'dropped', index,
+        fromTower, turnChanged, dropper, next: this.player,
+        moves: this.moves.slice(),
+      });
       return 'dropped';
     }
     return null;
