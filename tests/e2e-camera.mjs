@@ -116,9 +116,8 @@ section('3. Kamera modunda enjekte edilen el: kıstır → çek → taşı → b
 await page.evaluate(() => {
   const j = window.__jenga;
   window.__fakeHand = { x: 500, y: 300, pinch: false, enabled: true, ratio: null, roll: 0 };
+  window.__fakeHand2 = { x: 1270, y: 220, pinch: false, enabled: false, ratio: null, roll: 0 };
   j.tracker.landmarker.detectForVideo = () => {
-    const f = window.__fakeHand;
-    if (!f.enabled) return { landmarks: [] };
     const v = document.getElementById('camera');
     const W = innerWidth, H = innerHeight, vw = v.videoWidth || 1280, vh = v.videoHeight || 720;
     const scale = Math.max(W / vw, H / vh), dw = vw * scale, dh = vh * scale;
@@ -136,23 +135,34 @@ await page.evaluate(() => {
     ];
     const closed = open.map((p) => p.slice());
     closed[1] = [-12, 120]; closed[2] = [-22, 88]; closed[3] = [-22, 50]; closed[4] = [-3, 1];
-    const pose = f.pinch ? closed : open;
-    // roll: tüm iskeleti işaret ucu (8) etrafında döndür — açık avucu sağa/sola yatırma.
-    const roll = f.roll || 0;
-    const cr = Math.cos(roll), sr = Math.sin(roll);
-    const toPts = (arr) => arr.map(([dx, dy]) => toNorm(f.x + dx * cr - dy * sr, f.y + dx * sr + dy * cr));
-    if (typeof f.ratio === 'number') {
-      // Kıstırma oranını doğrudan ayarla: başparmak ucu (4), işaret ucundan (8) ratio × avuç boyu
-      // uzakta dursun (bu iskelette avuç boyu 82 px). Eşik ve histerezis testleri için.
-      const tuned = closed.map((p) => p.slice());
-      tuned[4] = [-f.ratio * 82, -f.ratio * 10];
-      return { landmarks: [toPts(tuned)] };
-    }
-    return { landmarks: [toPts(pose)] };
+    // Bir sahte eli normalize noktalara çevir (roll: tüm iskeleti işaret ucu (8) etrafında döndür —
+    // açık avucu sağa/sola yatırma).
+    const oneHand = (f) => {
+      const pose = f.pinch ? closed : open;
+      const roll = f.roll || 0;
+      const cr = Math.cos(roll), sr = Math.sin(roll);
+      const toPts = (arr) => arr.map(([dx, dy]) => toNorm(f.x + dx * cr - dy * sr, f.y + dx * sr + dy * cr));
+      if (typeof f.ratio === 'number') {
+        // Kıstırma oranını doğrudan ayarla: başparmak ucu (4), işaret ucundan (8) ratio × avuç boyu
+        // uzakta dursun (bu iskelette avuç boyu 82 px). Eşik ve histerezis testleri için.
+        const tuned = closed.map((p) => p.slice());
+        tuned[4] = [-f.ratio * 82, -f.ratio * 10];
+        return toPts(tuned);
+      }
+      return toPts(pose);
+    };
+    const hands = [];
+    if (window.__fakeHand.enabled) hands.push(oneHand(window.__fakeHand));
+    if (window.__fakeHand2 && window.__fakeHand2.enabled) hands.push(oneHand(window.__fakeHand2));
+    return { landmarks: hands };
   };
 });
 const setHand = async (x, y, pinch, ratio = null, roll = 0) => {
   await page.evaluate(({ x, y, pinch, ratio, roll }) => { Object.assign(window.__fakeHand, { x, y, pinch, ratio, roll }); }, { x, y, pinch, ratio, roll });
+};
+// İkinci sahte el (yalnızca iki-el bölümünde açılır): açık avuçla kuleyi döndürür.
+const setHand2 = async (x, y, pinch, ratio = null, roll = 0, enabled = true) => {
+  await page.evaluate(({ x, y, pinch, ratio, roll, enabled }) => { Object.assign(window.__fakeHand2, { x, y, pinch, ratio, roll, enabled }); }, { x, y, pinch, ratio, roll, enabled });
 };
 async function getState() { return page.evaluate(() => window.__jenga.state()); }
 
@@ -469,8 +479,79 @@ await sleep(800);
 s = await getState();
 check('sıfırlama görünümü de varsayılana döndürdü', Math.abs(s.orbitTarget) < 1e-6 && Math.abs(s.orbitYaw) < 1e-6, `hedef=${s.orbitTarget} yaw=${s.orbitYaw}`);
 
+// ---------------------------------------------------------------------------
+section('3d. İki elle: bir el bloğu tutarken diğer açık avuç kuleyi döndürür');
+await page.evaluate(() => { window.__fakeHand.ratio = null; window.__fakeHand.roll = 0; window.__fakeHand.enabled = true; window.__fakeHand2.enabled = false; window.__jenga.reset(); });
+await sleep(1200);
+const b44t = await page.evaluate(() => { const j = window.__jenga; const c = j.blockScreen(44); return { x: c.x, y: c.y, hit: j.pickAt(c.x, c.y) }; });
+check('iki el: #44 seçilebilir', b44t.hit === 44, `(${b44t.x.toFixed(0)}, ${b44t.y.toFixed(0)}) → #${b44t.hit}`);
+if (b44t.hit === 44) {
+  await setHand(b44t.x, b44t.y, false);
+  await sleep(450);
+  await setHand2(1270, 220, false, null, 0, true);
+  await sleep(500);
+  s = await getState();
+  check('iki el algılanıyor: #1 işaretçi eli blokta, #2 açık avuç', s.handCount === 2 && s.pointer.active === true && s.pointer.pinch === false && s.hoverIdx === 44, `el=${s.handCount} hover=${s.hoverIdx} döndüren=${s.rotationHand}`);
+  // #1 eli #44'ü kıstırır → çekme modu; açık avuçlu #2 el döndürme eli olur (henüz yatış 0).
+  await setHand(b44t.x, b44t.y, true);
+  await sleep(350);
+  s = await getState();
+  check('iki el: #1 kıstırınca blok çekme modunda tutuldu', s.state === 'pull' && s.grabKind === 'pull' && s.heldIdx === 44 && s.grabHandId === s.pointerHandId, `state=${s.state} held=${s.heldIdx} grabEl=${s.grabHandId} işaretçiEl=${s.pointerHandId}`);
+  check('iki el: tutma sürerken açık avuçlu #2 döndürme eli, kule henüz dönmedi', s.handCount === 2 && s.rotationHand === 'second' && Math.abs(s.orbitTarget) < 1e-6, `el=${s.handCount} döndüren=${s.rotationHand} hedef=${s.orbitTarget}`);
+  // #2 eli yatır (+0.45 rad): kule 2 katı döner; blok #1 elinde kalır.
+  await setHand2(1270, 220, false, null, 0.45, true);
+  await sleep(700);
+  s = await getState();
+  check('iki el: blok tutulurken #2 açık avuç kuleyi döndürdü (hedef ≈ -0.90 rad)', Math.abs(s.orbitTarget - (-0.9)) < 0.05 && Math.abs(s.orbitYaw - s.orbitTarget) < 0.04, `hedef=${s.orbitTarget.toFixed(3)} rad yaw=${s.orbitYaw.toFixed(3)}`);
+  check('iki el: dönerken blok hâlâ #1 elinde, çekme sürüyor', s.state === 'pull' && s.grabKind === 'pull' && s.heldIdx === 44 && s.pointer.pinch === true && s.palmTracking === true, `state=${s.state} pinch=${s.pointer.pinch} takip=${s.palmTracking}`);
+  const hintTwo = await page.textContent('#hint-text');
+  check('iki el: ipucu diğer elle döndürmeyi hatırlatıyor', /diğer elinle döndür/i.test(hintTwo), `"${hintTwo}"`);
+  await page.screenshot({ path: path.join(out, '28-ar-two-hands-pull.png') });
+  // Döndürülmüş görünümde blok, güncel eksen izdüşümü boyunca çekilip taşımaya geçirilir.
+  const psT = await page.evaluate(() => { const j = window.__jenga; const a = j.pullScreen(44, 1), b = j.pullScreen(44, -1); return Math.hypot(a.to.x - a.from.x, a.to.y - a.from.y) >= Math.hypot(b.to.x - b.from.x, b.to.y - b.from.y) ? a : b; });
+  const vxt = psT.to.x - psT.from.x, vyt = psT.to.y - psT.from.y;
+  let carryT = false;
+  for (let k = 1; k <= 20; k++) {
+    await setHand(b44t.x + (vxt * 1.16 * k) / 20, b44t.y + (vyt * 1.16 * k) / 20, true);
+    await sleep(48);
+    s = await getState();
+    if (s.state === 'carry') { carryT = true; break; }
+  }
+  check('iki el: dönen eksende çekilen blok taşımaya geçti', carryT && s.state === 'carry' && s.grabKind === 'carry' && s.heldIdx === 44, `state=${s.state} held=${s.heldIdx}`);
+  if (carryT) {
+    const hpt = await page.evaluate(() => { const p = window.__jenga.state().pointer; return { x: p.x, y: p.y }; });
+    // Taşıma sırasında #2 el ters yöne yatırılır (0.45 → 0.0 → -0.3): kule geri döner, blok elde kalır.
+    const orbitBeforeT = s.orbitTarget;
+    await setHand2(1270, 220, false, null, 0.0, true);
+    await sleep(450);
+    await setHand2(1270, 220, false, null, -0.3, true);
+    await sleep(700);
+    s = await getState();
+    check('iki el: taşırken #2 el kuleyi döndürmeye devam etti (hedef ≈ +0.60 rad)', Math.abs(s.orbitTarget - (orbitBeforeT + 1.5)) < 0.08 && Math.abs(s.orbitYaw - s.orbitTarget) < 0.05, `hedef=${s.orbitTarget.toFixed(3)} rad (önce ${orbitBeforeT.toFixed(3)}) yaw=${s.orbitYaw.toFixed(3)}`);
+    check('iki el: taşınan blok hâlâ #1 elinde, sıra değişmedi', s.state === 'carry' && s.grabKind === 'carry' && s.heldIdx === 44 && s.moves[0] === 0 && s.moves[1] === 0, `state=${s.state} held=${s.heldIdx} moves=${JSON.stringify(s.moves)}`);
+    const followT = await page.evaluate(({ x, y }) => { const j = window.__jenga; const t = j.carryTargetAt(x, y); const p = j.game.blocks[44].body.position; return t ? Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z) : -1; }, hpt);
+    check('iki el: blok #1 işaretçisinin altında kalıyor (hedefe sapma < 0.25 birim)', followT >= 0 && followT < 0.25, `sapma=${followT.toFixed(3)} birim`);
+    await page.screenshot({ path: path.join(out, '29-ar-two-hands-carry.png') });
+    // #1 eli bloktan uzakta (sol alt) açar: blok düşer, hamle P1'e yazılır, sıra P2'ye geçer.
+    await setHand(200, 780, false);
+    await sleep(1000);
+    s = await getState();
+    check('iki el: #1 eli bırakınca blok düştü, hamle P1’e yazıldı, sıra P2’ye geçti', s.state === 'idle' && s.moves[0] === 1 && s.moves[1] === 0 && s.player === 1 && s.blocksInTower === 53, `state=${s.state} moves=${JSON.stringify(s.moves)} player=${s.player} blok=${s.blocksInTower}`);
+    // Tutma bitince döndürme eli yine #1'in açık avucu olur; el değişimi kuleyi zıplatmaz.
+    const orbitAfterDrop = s.orbitTarget;
+    await sleep(500);
+    s = await getState();
+    check('iki el: bırakınca döndürme eli açık avuca geçti, kule zıplamadı', s.rotationHand === 'primary' && s.palmTracking === true && Math.abs(s.orbitTarget - orbitAfterDrop) < 1e-6, `döndüren=${s.rotationHand} takip=${s.palmTracking} hedef=${s.orbitTarget.toFixed(3)}`);
+  }
+}
+// Sonraki bölüm için #2 eli kapat, kuleyi ve görünümü sıfırla.
+await page.evaluate(() => { window.__fakeHand2.enabled = false; window.__fakeHand.roll = 0; window.__jenga.reset(); });
+await sleep(900);
+s = await getState();
+check('iki el bölümü sonrası: tek el kaldı, görünüm varsayılan, kule tam', s.handCount === 1 && Math.abs(s.orbitTarget) < 1e-6 && s.blocksInTower === 54, `el=${s.handCount} hedef=${s.orbitTarget} blok=${s.blocksInTower}`);
+
 // El kaybolunca (kamera karşısında el yok) işaretçi pasifleşir
-await page.evaluate(() => { window.__fakeHand.enabled = false; });
+await page.evaluate(() => { window.__fakeHand.enabled = false; window.__fakeHand2.enabled = false; });
 await sleep(700);
 s = await getState();
 check('el kaybolunca işaretçi pasifleşir, çip beklemeye döner', s.pointer.active === false && s.pointer.hasLandmarks === false && (await page.textContent('#status-text')) === 'El bekleniyor', JSON.stringify(s.pointer));
