@@ -15,6 +15,13 @@ export const BLOCK_MASS = 0.25;
 export const PULL_CLEAR = 0.8;
 export const PULL_MAX = 0.92;
 export const PULL_LIFT = 0.012;
+// Serbest çekiş: blok yarıdan fazla çıktıktan sonra (|s| >= PULL_AUTO_START) el eksenden yana
+// doğru belirgin biçimde (ekranda PULL_AUTO_PERP piksel) kayarsa blok kalan yolu kendiliğinden
+// tamamlar (PULL_AUTO_SPEED birim/sn) ve serbest taşımaya geçer; böylece çapraz/yana çekişler de
+// blokla birlikte gelir. Tamamen düz eksen çekişi eskisi gibi PULL_CLEAR'a kadar elle sürer.
+export const PULL_AUTO_START = 0.5;
+export const PULL_AUTO_PERP = 44;
+export const PULL_AUTO_SPEED = 3.2;
 
 export const SNAP_TIME = 0.16; // üst kata oturma süresi (sn)
 export const COLLAPSE_HOLD = 0.28; // çöküşün kalıcı olması için gereken süre

@@ -327,6 +327,56 @@ if (topC) {
 }
 
 // ---------------------------------------------------------------------------
+section('3b2. Çapraz çekiş (kamera): yarıdan fazla çıkan blok, el yana kayınca kendiliğinden çıkar ve yana gelir');
+await page.evaluate(() => { window.__fakeHand.ratio = null; window.__fakeHand.roll = 0; window.__jenga.reset(); });
+await sleep(1300);
+const b44c = await page.evaluate(() => { const j = window.__jenga; const c = j.blockScreen(44); return { x: c.x, y: c.y, hit: j.pickAt(c.x, c.y) }; });
+check('çapraz çekiş için #44 seçilebilir', b44c.hit === 44, `(${b44c.x.toFixed(0)}, ${b44c.y.toFixed(0)}) → #${b44c.hit}`);
+if (b44c.hit === 44) {
+  await setHand(b44c.x, b44c.y, false);
+  await sleep(450);
+  await setHand(b44c.x, b44c.y, true);
+  await sleep(350);
+  s = await getState();
+  check('çapraz çekiş: kıstırınca blok çekme modunda tutuldu', s.state === 'pull' && s.grabKind === 'pull' && s.heldIdx === 44, `state=${s.state} held=${s.heldIdx}`);
+  const psC = await page.evaluate(() => { const j = window.__jenga; const a = j.pullScreen(44, 1), b = j.pullScreen(44, -1); return Math.hypot(a.to.x - a.from.x, a.to.y - a.from.y) >= Math.hypot(b.to.x - b.from.x, b.to.y - b.from.y) ? a : b; });
+  const vxc = psC.to.x - psC.from.x, vyc = psC.to.y - psC.from.y;
+  const lenc = Math.hypot(vxc, vyc) || 1;
+  const qxc = -vyc / lenc, qyc = vxc / lenc;
+  const hxc = psC.from.x + vxc * 0.7, hyc = psC.from.y + vyc * 0.7;
+  for (let k = 1; k <= 12; k++) {
+    await setHand(psC.from.x + (vxc * 0.7 * k) / 12, psC.from.y + (vyc * 0.7 * k) / 12, true);
+    await sleep(44);
+  }
+  s = await getState();
+  const posC0 = await page.evaluate(() => { const p = window.__jenga.game.blocks[44].body.position; return { x: p.x, y: p.y, z: p.z }; });
+  check('eksende %70 çekince blok hâlâ çekme modunda, otomatik çıkış başlamadı', s.state === 'pull' && s.pullAuto === false && s.pullProgress > 0.5 && s.pullProgress < 0.9, `state=${s.state} auto=${s.pullAuto} ilerleme=${(s.pullProgress || 0).toFixed(2)}`);
+  // El, çekme eksenine dik yönde 90 px kaysın (blok yarıdan fazla çıkmışken):
+  for (let k = 1; k <= 6; k++) {
+    await setHand(hxc + qxc * 15 * k, hyc + qyc * 15 * k, true);
+    await sleep(44);
+  }
+  await sleep(450);
+  s = await getState();
+  const posC1 = await page.evaluate(() => { const p = window.__jenga.game.blocks[44].body.position; return { x: p.x, y: p.y, z: p.z }; });
+  const latC = Math.abs(posC1.z - posC0.z);
+  check('el yana kayınca blok kendiliğinden çıkıp taşımaya geçti', s.state === 'carry' && s.grabKind === 'carry', `state=${s.state} grab=${s.grabKind}`);
+  check('blok eksenden yana da kaydı (z)', latC > 0.08, `x ${posC0.x.toFixed(2)} → ${posC1.x.toFixed(2)}, z ${posC0.z.toFixed(2)} → ${posC1.z.toFixed(2)} (Δz=${latC.toFixed(2)})`);
+  await page.screenshot({ path: path.join(out, '27-ar-angled-pull.png') });
+  // Kulenin uzağına (sol alt) götür ve bırak: yere bırakma kuralı kamera hattında da çalışır.
+  await setHand(200, 760, true);
+  await sleep(700);
+  s = await getState();
+  check('taşınan blok kulenin uzağında, hayalet geçersiz', s.state === 'carry' && (!s.ghost || !s.ghost.valid), `ghost=${s.ghost ? s.ghost.valid : 'yok'}`);
+  await setHand(200, 760, false);
+  await sleep(900);
+  s = await getState();
+  const dropC = await page.evaluate(() => { const b = window.__jenga.game.blocks[44]; return { x: b.body.position.x, y: b.body.position.y, z: b.body.position.z, inTower: b.inTower }; });
+  check('kamera: yere bırakınca hamle P1’e yazıldı, sıra P2’ye geçti', s.state === 'idle' && s.moves[0] === 1 && s.moves[1] === 0 && s.player === 1 && s.blocksInTower === 53, `state=${s.state} moves=${JSON.stringify(s.moves)} player=${s.player} blok=${s.blocksInTower}`);
+  check('kamera: blok masaya, eksen hattının uzağına düştü', !dropC.inTower && dropC.y < 0.2 && dropC.x < -0.2 && Math.abs(dropC.z - posC0.z) > 0.4, `pos=(${dropC.x.toFixed(2)}, ${dropC.y.toFixed(2)}, ${dropC.z.toFixed(2)})`);
+}
+
+// ---------------------------------------------------------------------------
 section('3c. Açık avuçla kule döndürme (yatış → dönüş, ±90° = 360°)');
 
 // Kuleyi sıfırla, açık avucu boş bir noktaya getir (düz, yatış 0).

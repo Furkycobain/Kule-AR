@@ -480,6 +480,61 @@ section('6b. Çekilen bloğu yere bırakma: hamle sayılır, sıra otomatik Oyun
       await p3.mouse.up();
     }
   }
+  // --- 6c: Çapraz çekiş — blok yarıdan fazla çıkınca el yana kayarsa blok kalan yolu
+  // kendiliğinden tamamlar ve yana gelir; böylece çekilen blok eksen hattına mahkûm kalmaz.
+  await p3.keyboard.press('r');
+  await sleep(1300);
+  sd = await st(p3);
+  check('[capraz-cekis] R ile kule sıfırlandı (18 kat, 54 blok, sayaçlar sıfır)', sd.layers === 18 && sd.blocksInTower === 54 && sd.moves[0] === 0 && sd.moves[1] === 0 && sd.player === 0 && sd.state === 'idle', `kat=${sd.layers} blok=${sd.blocksInTower} moves=${JSON.stringify(sd.moves)} player=${sd.player}`);
+  const idxC = 50; // kat 16 (x ekseni), orta-ön sıra: yana kayma z yönünde ölçülür
+  const ptC = await hoverPoint(p3, idxC);
+  check('[capraz-cekis] #50 seçilebilir', !!ptC, ptC ? `(${ptC.x.toFixed(0)}, ${ptC.y.toFixed(0)})` : 'görünür nokta yok');
+  if (ptC) {
+    await p3.mouse.move(ptC.x, ptC.y, { steps: 6 });
+    await sleep(150);
+    await p3.mouse.down();
+    await sleep(160);
+    sd = await st(p3);
+    check('[capraz-cekis] #50 çekme modunda tutuldu', sd.state === 'pull' && sd.grabKind === 'pull' && sd.heldIdx === idxC, `state=${sd.state} held=${sd.heldIdx}`);
+    const vecC = await pullVector(p3, idxC); // tam vektör = 1.03 × PULL_CLEAR birim
+    const ul = Math.hypot(vecC.vx, vecC.vy) || 1;
+    const qx = -vecC.vy / ul;
+    const qy = vecC.vx / ul; // ekranda çekme eksenine dik birim yön
+    const bx = ptC.x;
+    const by = ptC.y;
+    for (let k = 1; k <= 8; k++) {
+      await p3.mouse.move(bx + (vecC.vx * 0.62 * k) / 8, by + (vecC.vy * 0.62 * k) / 8);
+      await sleep(28);
+      sd = await st(p3);
+      if (sd.state !== 'pull') break;
+    }
+    const pC0 = await p3.evaluate((i) => { const b = window.__jenga.game.blocks[i].body.position; return { x: b.x, y: b.y, z: b.z }; }, idxC);
+    check('[capraz-cekis] düz eksende %62 çekince blok hâlâ çekme modunda, otomatik çıkış başlamadı', sd.state === 'pull' && sd.grabKind === 'pull' && sd.pullAuto === false && sd.pullProgress > 0.55 && sd.pullProgress < 0.8, `state=${sd.state} auto=${sd.pullAuto} ilerleme=${(sd.pullProgress || 0).toFixed(2)}`);
+    // El, eksenden yana 90 px kaysın (blok yarıdan fazla çıkmışken):
+    for (let k = 1; k <= 6; k++) {
+      await p3.mouse.move(bx + vecC.vx * 0.62 + qx * 15 * k, by + vecC.vy * 0.62 + qy * 15 * k);
+      await sleep(30);
+    }
+    await sleep(450);
+    sd = await st(p3);
+    const pC1 = await p3.evaluate((i) => { const b = window.__jenga.game.blocks[i].body.position; return { x: b.x, y: b.y, z: b.z }; }, idxC);
+    const latC = Math.abs(pC1.z - pC0.z);
+    check('[capraz-cekis] el yana kayınca blok kendiliğinden çıkıp taşımaya geçti', sd.state === 'carry' && sd.grabKind === 'carry', `state=${sd.state} grab=${sd.grabKind}`);
+    check('[capraz-cekis] blok eksenden yana da kaydı (z), yalnız ileri-geri değil', latC > 0.08 && pC1.x > pC0.x, `x ${pC0.x.toFixed(2)} → ${pC1.x.toFixed(2)}, z ${pC0.z.toFixed(2)} → ${pC1.z.toFixed(2)} (Δz=${latC.toFixed(2)})`);
+    await p3.screenshot({ path: path.join(out, '14-angled-pull.png') });
+    // Sol alta götürüp bırak: blok eksen hattının uzağına düşmeli.
+    await p3.mouse.move(200, 780, { steps: 14 });
+    await sleep(300);
+    sd = await st(p3);
+    check('[capraz-cekis] sol altta hayalet geçersiz, blok elde', sd.state === 'carry' && (!sd.ghost || !sd.ghost.valid), `ghost=${sd.ghost ? sd.ghost.valid : 'yok'}`);
+    await p3.mouse.up();
+    await sleep(1000);
+    sd = await st(p3);
+    const dC = await p3.evaluate((i) => { const b = window.__jenga.game.blocks[i].body; return { x: b.position.x, y: b.position.y, z: b.position.z, inTower: window.__jenga.game.blocks[i].inTower }; }, idxC);
+    check('[capraz-cekis] bırakınca hamle Oyuncu 1’e yazıldı, sıra Oyuncu 2’ye geçti', sd.state === 'idle' && sd.moves[0] === 1 && sd.moves[1] === 0 && sd.player === 1 && sd.blocksInTower === 53, `state=${sd.state} moves=${JSON.stringify(sd.moves)} player=${sd.player} blok=${sd.blocksInTower}`);
+    check('[capraz-cekis] blok masaya, eksen hattının uzağına düştü', !dC.inTower && dC.y < 0.2 && dC.x < -0.3 && Math.abs(dC.z - pC0.z) > 0.4, `pos=(${dC.x.toFixed(2)}, ${dC.y.toFixed(2)}, ${dC.z.toFixed(2)})`);
+  }
+
   const clean3 = l3.filter((l) => !/GPU ile el modeli|kule\]/.test(l));
   check('[yere-bırakma] konsol temiz', clean3.length === 0, clean3.slice(0, 4).join(' | '));
   await c3.close();

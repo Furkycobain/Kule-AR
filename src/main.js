@@ -1,5 +1,5 @@
 // Kule — ana uygulama: sahne, el/fare girdisi, çekme-taşıma-yerleştirme akışı, arayüz ve ses.
-import { JengaGame, PULL_CLEAR, PULL_MAX, PULL_LIFT } from './game.js';
+import { JengaGame, PULL_CLEAR, PULL_MAX, PULL_LIFT, PULL_AUTO_START, PULL_AUTO_PERP, PULL_AUTO_SPEED } from './game.js';
 import { PLAYER_NAMES, H } from './config.js';
 import { Stage } from './stage.js';
 import { HandTracker, buildDemoHand, HAND_BONES, FINGERTIPS, PINCH_ON, PINCH_NEAR, PALM_ROT_GAIN, PALM_ROT_DEADZONE, PALM_ROT_MAX_STEP } from './hand.js';
@@ -537,10 +537,17 @@ function beginGrab(index, p, ndc) {
     if (!info) return;
     const a0 = stage.projectPx(info.start);
     const a1 = stage.projectPx({ x: info.start.x + info.axis.x, y: info.start.y + info.axis.y, z: info.start.z + info.axis.z });
+    const axPx = { x: a1.x - a0.x, y: a1.y - a0.y };
+    const alen = Math.hypot(axPx.x, axPx.y) || 1;
     app.grab = {
       index, kind: 'pull', info,
       anchorPx: { x: p.x, y: p.y },
-      axisPx: { x: a1.x - a0.x, y: a1.y - a0.y },
+      axisPx: axPx,
+      axisLenPx: alen,
+      // Eksene ekranda dik birim yön: elin yana (sağa/sola) kaymasını ölçmek için.
+      perpPx: { x: -axPx.y / alen, y: axPx.x / alen },
+      autoOut: 0, // 0 = kapalı; +1/-1 = yan hareketle tetiklenen otomatik çıkış yönü
+      autoS: 0,
     };
   } else if (mode === 'carry') {
     const cur = game.beginCarry(index);
@@ -549,19 +556,42 @@ function beginGrab(index, p, ndc) {
   }
 }
 
-function updateGrab(p, ndc) {
+function updateGrab(p, ndc, dt) {
   const g = app.grab;
   if (!g) return;
   if (g.kind === 'pull') {
     const dx = p.x - g.anchorPx.x;
     const dy = p.y - g.anchorPx.y;
     const len2 = g.axisPx.x * g.axisPx.x + g.axisPx.y * g.axisPx.y || 1;
-    const s = clamp((dx * g.axisPx.x + dy * g.axisPx.y) / len2, -PULL_MAX, PULL_MAX);
+    let s = clamp((dx * g.axisPx.x + dy * g.axisPx.y) / len2, -PULL_MAX, PULL_MAX);
+    // Elin eksenden yana (ekranda dik yöne) kayması. Blok henüz kuledeyken bu kayma
+    // yok sayılır; blok yarıdan fazla çıktıktan sonra belirgin bir yan hareket gelirse
+    // blok kalan yolu kendiliğinden tamamlar ve serbest taşımaya geçer (aşağıda).
+    const perp = dx * g.perpPx.x + dy * g.perpPx.y;
+    if (!g.autoOut && Math.abs(s) >= PULL_AUTO_START && Math.abs(perp) >= PULL_AUTO_PERP) {
+      g.autoOut = s >= 0 ? 1 : -1;
+      g.autoS = s;
+    }
+    if (g.autoOut) {
+      g.autoS = clamp(g.autoS + g.autoOut * PULL_AUTO_SPEED * dt, -PULL_CLEAR, PULL_CLEAR);
+      s = g.autoS;
+    }
     const lift = PULL_LIFT * smoothstep(0.04, 0.3, Math.abs(s));
     const st = g.info.start;
     const ax = g.info.axis;
-    game.setHeldTarget(st.x + ax.x * s, st.y + ax.y * s + lift, st.z + ax.z * s);
-    if (Math.abs(s) >= PULL_CLEAR) {
+    // Bloğun son kısmı çıkarken elin yana kayması bloğa da geçer (eksene yatay dik yön):
+    // böylece çapraz/yana çekişte blok elden kopmadan yana doğru gelir.
+    const latGain = smoothstep(PULL_CLEAR - 0.16, PULL_CLEAR, Math.abs(s));
+    const lat = latGain > 0 ? clamp(perp / g.axisLenPx, -0.5, 0.5) * latGain : 0;
+    let lx = 0;
+    let lz = 0;
+    if (lat !== 0) {
+      const hl = Math.hypot(ax.x, ax.z) || 1;
+      lx = (-ax.z / hl) * lat;
+      lz = (ax.x / hl) * lat;
+    }
+    game.setHeldTarget(st.x + ax.x * s + lx, st.y + ax.y * s + lift, st.z + ax.z * s + lz);
+    if (Math.abs(s) >= PULL_CLEAR - 1e-6) {
       const cur = game.beginCarry(g.index);
       if (cur) startCarryGrab(g.index, cur, p, ndc);
     }
@@ -624,7 +654,7 @@ function updatePalmRotation(p) {
   stage.orbitBy(-d * PALM_ROT_GAIN);
 }
 
-function stepInteraction(p, now) {
+function stepInteraction(p, dt, now) {
   const interactive = app.phase === 'play' && !app.helpOpen && !app.gameoverOpen;
   const pinchNow = !!(interactive && p.pinch && p.active);
   const wasPinch = app.prevPinch;
@@ -651,7 +681,7 @@ function stepInteraction(p, now) {
   const st2 = game.state;
   if (app.grab && (st2 === 'pull' || st2 === 'carry')) {
     if (!pinchNow) releaseGrab();
-    else updateGrab(p, ndc);
+    else updateGrab(p, ndc, dt);
   } else if (st2 === 'over' || (st2 === 'idle' && app.grab)) {
     app.grab = null;
   }
@@ -744,7 +774,7 @@ function step(dt, now) {
   app.pointer = p;
   updatePalmRotation(p);
   stage.updateOrbit(dt);
-  stepInteraction(p, now);
+  stepInteraction(p, dt, now);
   game.update(dt);
   const st = game.state;
   if (st === 'carry') game.updateGhost(game.heldTarget, aimOnTower(stage.ndcFromPx(p.x, p.y)));
@@ -877,6 +907,7 @@ function init() {
         ...s, phase: app.phase, mode: app.mode, cameraOn: app.cameraOn, cameraBusy: app.cameraBusy,
         pointer: { x: p.x, y: p.y, pinch: p.pinch, active: p.active, source: p.source, hasLandmarks: !!p.landmarks, ratio: typeof p.ratio === 'number' ? p.ratio : null },
         hoverIdx: app.hoverIdx, grabKind: app.grab ? app.grab.kind : null, peakLayers: app.peakLayers,
+        pullAuto: !!(app.grab && app.grab.kind === 'pull' && app.grab.autoOut),
         pinchArmed: app.pinchArmed,
         orbitYaw: stage.orbitYaw, orbitTarget: stage.orbitTarget,
         openPalm: !!p.openPalm, palmTracking: app.palmRot.tracking,
